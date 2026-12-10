@@ -1,0 +1,288 @@
+===== V1. /vim on: starts in NORMAL; 'i' typed the draft, Enter in normal mode sent it; 'v e' selects a word =====
+  clanker  │ openai/mock │ tools on │ Hello! Show me some markdown
+
+  ┌─ rust
+  │ fn main() {
+  │     println!("hello from the mock");
+  │ }
+  └─
+
+  - Tools sent: true
+  - Messages in context: 8
+
+▍ You
+  Hello! Show me some markdown
+
+▍ Assistant mock
+  Mock reply
+
+  You said: Hello! Show me some markdown
+
+  This response is streamed token by token from a local mock server, so no API key was used.
+
+  ┌─ rust
+  │ fn main() {
+  │     println!("hello from the mock");
+  │ }
+  └─
+
+  - Tools sent: true
+  - Messages in context: 10
+
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│› Explain borrow checking                                                                                   │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ VISUAL  ● Hello! Show me some markdown                   F1 help  ^P commands  F2 model  F3 chats  F4 theme
+
+===== V2. <Space> (leader) pressed: which-key lists the pending mappings (h.api.keymap.set in clanker.defaults) =====
+  clanker  │ openai/mock │ tools on │ Hello! Show me some markdown
+
+  ┌─ rust
+  │ fn main() {
+  │     println!("hello from the mock");
+  │ }
+  └─
+
+  - Tools sent: true
+  - Messages in context: 8
+
+▍ You
+  Hello! Show me some markdown
+
+▍ Assistant mock
+  Mock reply
+
+  You said: Hello! Show me some markdown
+
+  This response is streamed token by token from a local mock server, so no API key was used.
+
+  ┌─ rust
+  │ fn main() {
+ ╭   … ───────────────────────────────────────────────────────────────────────────╮
+ │ ? → keys                               q → quit                                │
+ │ T → tools on/off                       r → chats                               │
+ │ a → attachments                        t → theme                               │
+ │ m → model                              x → drop attachment                     │
+ │ n → new chat                                                                   │
+ ╰────────────────────────────────────────────────────────────────────────────────╯
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│› Explain borrow checking                                                                                   │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ NORMAL  ● Hello! Show me some markdown
+
+===== V3. ':t' - the command line never pops a list while typing (:q<Enter> would not flash one either) =====
+  clanker  │ openai/mock │ tools on │ Hello! Show me some markdown
+
+  ┌─ rust
+  │ fn main() {
+  │     println!("hello from the mock");
+  │ }
+  └─
+
+  - Tools sent: true
+  - Messages in context: 8
+
+▍ You
+  Hello! Show me some markdown
+
+▍ Assistant mock
+  Mock reply
+
+  You said: Hello! Show me some markdown
+
+  This response is streamed token by token from a local mock server, so no API key was used.
+
+  ┌─ rust
+  │ fn main() {
+  │     println!("hello from the mock");
+  │ }
+  └─
+
+  - Tools sent: true
+  - Messages in context: 10
+
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│› :t                                                                                                        │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ COMMAND  ● Hello! Show me some markdown                  F1 help  ^P commands  F2 model  F3 chats  F4 theme
+
+===== V3b. Tab: the menu opens (first match completed); Tab / S-Tab cycle, Esc closes it =====
+  clanker  │ openai/mock │ tools on │ Hello! Show me some markdown
+
+  ┌─ rust
+  │ fn main() {
+  │     println!("hello from the mock");
+  │ }
+  └─
+
+  - Tools sent: true
+  - Messages in context: 8
+
+▍ You
+  Hello! Show me some markdown
+
+▍ Assistant mock
+  Mock reply
+
+  You said: Hello! Show me some markdown
+ ╭────────────────────────────────────────────────────────────────────╮
+ │ :theme        [name] — Switch theme (no argument: picker with previ│ no API key was used.
+ │ :toggle       <pane> — Show or hide a pane                         │
+ │ :tools        [on|off|list] — Toggle or list tools                 │
+ │ :attachments  [clear] — Pending attachments (Enter previews, Del re│
+ │ :clear        Start over in this pane (the old conversation stays i│
+ │ :close        Close the focused pane                               │
+ │ :delete       [name|id] — Delete this conversation, or a saved one │
+ │ :focus        <pane> — Give a pane the keyboard (input, transcript │
+ │ :layout       [name] — Switch the screen layout (no argument: picke│
+ │ :model        [provider/model] — Switch model (no argument: picker)│
+ ╰────────────────────────────────────────────────────────────────────╯
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│› :theme                                                                                                    │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ COMMAND  ● Hello! Show me some markdown                  F1 help  ^P commands  F2 model  F3 chats  F4 theme
+
+===== V4. Visual block: Ctrl-v j j l l (V-BLOCK); I / A / c / d / y / r work on the rectangle =====
+  clanker  │ openai/mock │ tools on │ Hello! Show me some markdown
+  │ fn main() {
+  │     println!("hello from the mock");
+  │ }
+  └─
+
+  - Tools sent: true
+  - Messages in context: 8
+
+▍ You
+  Hello! Show me some markdown
+
+▍ Assistant mock
+  Mock reply
+
+  You said: Hello! Show me some markdown
+
+  This response is streamed token by token from a local mock server, so no API key was used.
+
+  ┌─ rust
+  │ fn main() {
+  │     println!("hello from the mock");
+  │ }
+  └─
+
+  - Tools sent: true
+  - Messages in context: 10
+
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│› alpha one                                                                                                 │
+│  beta two                                                                                                  │
+│  gamma three                                                                                               │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ V-BLOCK  ● Hello! Show me some markdown                  F1 help  ^P commands  F2 model  F3 chats  F4 theme
+
+===== V5. q a: recording into register a (the footer shows 'recording @a'); q stops, @a replays =====
+  clanker  │ openai/mock │ tools on │ Hello! Show me some markdown
+  │ fn main() {
+  │     println!("hello from the mock");
+  │ }
+  └─
+
+  - Tools sent: true
+  - Messages in context: 8
+
+▍ You
+  Hello! Show me some markdown
+
+▍ Assistant mock
+  Mock reply
+
+  You said: Hello! Show me some markdown
+
+  This response is streamed token by token from a local mock server, so no API key was used.
+
+  ┌─ rust
+  │ fn main() {
+  │     println!("hello from the mock");
+  │ }
+  └─
+
+  - Tools sent: true
+  - Messages in context: 10
+
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│› alpha one!                                                                                                │
+│  beta two                                                                                                  │
+│  gamma three                                                                                               │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ NORMAL  recording @a ● Hello! Show me some markdown
+
+===== V6. 2@a replayed the macro on the next lines =====
+  clanker  │ openai/mock │ tools on │ Hello! Show me some markdown
+  │ fn main() {
+  │     println!("hello from the mock");
+  │ }
+  └─
+
+  - Tools sent: true
+  - Messages in context: 8
+
+▍ You
+  Hello! Show me some markdown
+
+▍ Assistant mock
+  Mock reply
+
+  You said: Hello! Show me some markdown
+
+  This response is streamed token by token from a local mock server, so no API key was used.
+
+  ┌─ rust
+  │ fn main() {
+  │     println!("hello from the mock");
+  │ }
+  └─
+
+  - Tools sent: true
+  - Messages in context: 10
+
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│› alpha one!                                                                                                │
+│  beta two!                                                                                                 │
+│  gamma three!                                                                                              │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ NORMAL  ● Hello! Show me some markdown
+
+===== V7. :vim off: back to the standard editor =====
+  clanker  │ openai/mock │ tools on │ Hello! Show me some markdown
+
+  ┌─ rust
+  │ fn main() {
+  │     println!("hello from the mock");
+  │ }
+  └─
+
+  - Tools sent: true
+  - Messages in context: 8
+
+▍ You
+  Hello! Show me some markdown
+
+▍ Assistant mock
+  Mock reply
+
+  You said: Hello! Show me some markdown
+
+  This response is streamed token by token from a local mock server, so no API key was used.
+
+  ┌─ rust
+  │ fn main() {
+  │     println!("hello from the mock");
+  │ }
+  └─
+
+  - Tools sent: true
+  - Messages in context: 10
+
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│› Message, or / for commands                                                                                │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ standard editor                              ^K transcript  M-A attachments  F1 help  ^P commands  F2 model
+

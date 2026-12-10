@@ -1,0 +1,34 @@
+[38;5;15m[48;2;30;30;40m [1m[38;5;0m[48;5;6m clanker [0m[38;5;8m[48;2;30;30;40m │ [38;5;15mopenai/mock[38;5;8m │ [38;5;2mtools on[38;5;15m                                                                           
+
+[1m[38;5;6m[49m  clanker [0m[38;5;8mv0.12.1[39m          
+
+  Bring-your-own-key chat. No code execution: the assistant can only search and read the web and set          
+  reminders.               
+
+  [1m[38;5;6m^K[0m[38;5;8m transcript   [1m[38;5;6mM-A[0m[38;5;8m attachments   [1m[38;5;6mF1[0m[38;5;8m help   [1m[38;5;6m^P[0m[38;5;8m commands   [1m[38;5;6mF2[0m[38;5;8m model   [1m[38;5;6mF3[0m[38;5;8m chats   [39m                            
+[38;5;8m  Type a message and press [1m[38;5;6mEnter[0m[38;5;8m · [1m[38;5;6m/[0m[38;5;8m for commands · [1m[38;5;6mAlt+Enter[0m[38;5;8m for a newline[39m                                   
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+[38;5;6m╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│› [38;5;8mMessage, or / for commands[39m                                                                                [38;5;6m│
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+[39m                                              [38;5;6m^K[38;5;8m transcript  [38;5;6mM-A[38;5;8m attachments  [38;5;6mF1[38;5;8m help  [38;5;6m^P[38;5;8m commands  [38;5;6mF2[38;5;8m model  

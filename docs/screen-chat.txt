@@ -1,0 +1,144 @@
+===== 1. Startup with the built-in default config (no init.lua): welcome, status line from Lua =====
+  clanker  │ openai/mock │ tools on
+
+  clanker v0.12.1
+
+  Bring-your-own-key chat. No code execution: the assistant can only search and read the web and set
+  reminders.
+
+  ^K transcript   M-A attachments   F1 help   ^P commands   F2 model   F3 chats
+  Type a message and press Enter · / for commands · Alt+Enter for a newline
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│› Message, or / for commands                                                                                │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+                                              ^K transcript  M-A attachments  F1 help  ^P commands  F2 model
+
+===== 2. Mid-stream: spinner and live tokens =====
+  clanker  │ openai/mock │ tools on │ Hello! Show me some markdown
+▍ You
+  Hello! Show me some markdown
+
+▍ Assistant ⠋
+  Mock reply
+
+  You said: Hello! Show me some markdown
+
+  This response is streamed token by token from a local mock server, so no API ▍
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│› working… (Esc or Ctrl+C interrupts)                                                                       │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ ⠋ Hello! Show me some markdown · waiting for openai
+
+===== 3. Finished reply (markdown rendering) =====
+  clanker  │ openai/mock │ tools on │ Hello! Show me some markdown
+▍ You
+  Hello! Show me some markdown
+
+▍ Assistant mock
+  Mock reply
+
+  You said: Hello! Show me some markdown
+
+  This response is streamed token by token from a local mock server, so no API key was used.
+
+  ┌─ rust
+  │ fn main() {
+  │     println!("hello from the mock");
+  │ }
+  └─
+
+  - Tools sent: true
+  - Messages in context: 2
+
+
+
+
+
+
+
+
+
+
+
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│› Message, or / for commands                                                                                │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ ● Hello! Show me some markdown               ^K transcript  M-A attachments  F1 help  ^P commands  F2 model
+
+===== 4. After /quit: terminal restored, runs saved =====
+Conversation: Hello! Show me some markdown  (resume with: clanker --resume 20261210-175944-eba3)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

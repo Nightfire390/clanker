@@ -1,0 +1,216 @@
+===== X1. Ctrl+K: the transcript has the keyboard (TRANSCRIPT badge, cursor line); [c jumped to a code block =====
+  clanker  │ openai/mock │ tools on │ Hello! Show me some markdown
+
+  ┌─ rust
+  │ fn main() {
+  │     println!("hello from the mock");
+  │ }
+  └─
+
+  - Tools sent: true
+  - Messages in context: 8
+
+▍ You
+  Hello! Show me some markdown
+
+▍ Assistant mock
+  Mock reply
+
+  You said: Hello! Show me some markdown
+
+  This response is streamed token by token from a local mock server, so no API key was used.
+
+  ┌─ rust
+  │ fn main() {
+  │     println!("hello from the mock");
+  │ }
+  └─
+
+  - Tools sent: true
+  - Messages in context: 10
+
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│› Message, or / for commands                                                                                │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ TRANSCRIPT  ● Hello! Show me some markdown    i input  ]m next msg  ]c next code  ␣y copy msg  ␣c copy code
+
+===== X2. V j j: a linewise visual selection in the transcript (T-V-LINE) =====
+  clanker  │ openai/mock │ tools on │ Hello! Show me some markdown
+
+  ┌─ rust
+  │ fn main() {
+  │     println!("hello from the mock");
+  │ }
+  └─
+
+  - Tools sent: true
+  - Messages in context: 8
+
+▍ You
+  Hello! Show me some markdown
+
+▍ Assistant mock
+  Mock reply
+
+  You said: Hello! Show me some markdown
+
+  This response is streamed token by token from a local mock server, so no API key was used.
+
+  ┌─ rust
+  │ fn main() {
+  │     println!("hello from the mock");
+  │ }
+  └─
+
+  - Tools sent: true
+  - Messages in context: 10
+
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│› Message, or / for commands                                                                                │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ T-V-LINE  ● Hello! Show me some markdown          ]m next msg  ]c next code  F1 help  ^P commands  F2 model
+
+===== X3. y: yanked into the registers and the system clipboard (OSC 52); the code is copied without the box chrome =====
+  clanker  │ openai/mock │ tools on │ Hello! Show me some markdown
+
+  ┌─ rust
+  │ fn main() {
+  │     println!("hello from the mock");
+  │ }
+  └─
+
+  - Tools sent: true
+  - Messages in context: 8
+
+▍ You
+  Hello! Show me some markdown
+
+▍ Assistant mock
+  Mock reply
+
+  You said: Hello! Show me some markdown
+
+  This response is streamed token by token from a local mock server, so no API key was used.
+
+  ┌─ rust
+  │ fn main() {
+  │     println!("hello from the mock");
+  │ }
+  └─
+
+  - Tools sent: true
+  - Messages in context: 10
+
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│› Message, or / for commands                                                                                │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ TRANSCRIPT  yanked 3 lines (clipboard)        i input  ]m next msg  ]c next code  ␣y copy msg  ␣c copy code
+
+===== X4. /mock: incremental search highlights every match =====
+  clanker  │ openai/mock │ tools on │ Hello! Show me some markdown
+
+  ┌─ rust
+  │ fn main() {
+  │     println!("hello from the mock");
+  │ }
+  └─
+
+  - Tools sent: true
+  - Messages in context: 8
+
+▍ You
+  Hello! Show me some markdown
+
+▍ Assistant mock
+  Mock reply
+
+  You said: Hello! Show me some markdown
+
+  This response is streamed token by token from a local mock server, so no API key was used.
+
+  ┌─ rust
+  │ fn main() {
+  │     println!("hello from the mock");
+  │ }
+  └─
+
+  - Tools sent: true
+  - Messages in context: 10
+
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│› /mock                                                                                                     │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ SEARCH  yanked 3 lines (clipboard)            i input  ]m next msg  ]c next code  ␣y copy msg  ␣c copy code
+
+===== X5. Enter, n: next match; matches stay highlighted =====
+  clanker  │ openai/mock │ tools on │ Hello! Show me some markdown
+
+  ┌─ rust
+  │ fn main() {
+  │     println!("hello from the mock");
+  │ }
+  └─
+
+  - Tools sent: true
+  - Messages in context: 8
+
+▍ You
+  Hello! Show me some markdown
+
+▍ Assistant mock
+  Mock reply
+
+  You said: Hello! Show me some markdown
+
+  This response is streamed token by token from a local mock server, so no API key was used.
+
+  ┌─ rust
+  │ fn main() {
+  │     println!("hello from the mock");
+  │ }
+  └─
+
+  - Tools sent: true
+  - Messages in context: 10
+
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│› Message, or / for commands                                                                                │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ TRANSCRIPT  yanked 3 lines (clipboard)        i input  ]m next msg  ]c next code  ␣y copy msg  ␣c copy code
+
+===== X6. Esc clears the highlight, Esc again gives the keyboard back to the input =====
+  clanker  │ openai/mock │ tools on │ Hello! Show me some markdown
+
+  ┌─ rust
+  │ fn main() {
+  │     println!("hello from the mock");
+  │ }
+  └─
+
+  - Tools sent: true
+  - Messages in context: 8
+
+▍ You
+  Hello! Show me some markdown
+
+▍ Assistant mock
+  Mock reply
+
+  You said: Hello! Show me some markdown
+
+  This response is streamed token by token from a local mock server, so no API key was used.
+
+  ┌─ rust
+  │ fn main() {
+  │     println!("hello from the mock");
+  │ }
+  └─
+
+  - Tools sent: true
+  - Messages in context: 10
+
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│› Message, or / for commands                                                                                │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ yanked 3 lines (clipboard)                   ^K transcript  M-A attachments  F1 help  ^P commands  F2 model
+

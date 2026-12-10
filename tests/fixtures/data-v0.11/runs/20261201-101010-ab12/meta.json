@@ -1,0 +1,9 @@
+{
+  "id": "20261201-101010-ab12",
+  "name": "old chat",
+  "created": 1764563410000,
+  "updated": 1764563420000,
+  "fields": {
+    "model": "mock/m"
+  }
+}

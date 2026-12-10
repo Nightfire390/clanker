@@ -1,0 +1,72 @@
+===== P1. /split: two conversations side by side, both streaming at once (parallel runs) =====
+  clanker  │ openai/mock │ tools on │ 2 panes
+╭ ⠹ Hello! Show me some markdown ─────────────────────╮╭ ⠹ Hello from the second pane ───────────────────────╮
+│▍ Assistant mock                                     ││▍ You                                                │
+│  Mock reply                                         ││  Hello from the second pane                         │
+│                                                     ││                                                     │
+│  You said: Hello! Show me some markdown             ││▍ Assistant ⠹                                        │
+│                                                     ││  Mock reply                                         │
+│  This response is streamed token by token from a    ││                                                     │
+│  local mock server, so no API key was used.         ││  You said: Hello from the second pane               │
+│                                                     ││                                                     │
+│  ┌─ rust                                            ││  This response is streamed token by token from a    │
+│  │ fn main() {                                      ││  local mock server, so no API key was used.         │
+│  │     println!("hello from the mock");             ││                                                     │
+│  │ }                                                ││  ┌─ rust                                            │
+│  └─                                                 ││  │ fn main() {                                      │
+│                                                     ││  │                                                 ▍│
+│  - Tools sent: true                                 ││                                                     │
+│  - Messages in context: 10                          ││                                                     │
+│                                                     ││                                                     │
+│▍ You                                                ││                                                     │
+│  And hello again from the first                     ││                                                     │
+│                                                     ││                                                     │
+│▍ Assistant ⠹                                        ││                                                     │
+│  Mock reply                                         ││                                                     │
+│                                                     ││                                                     │
+│  You said: And hello again from the first           ││                                                     │
+│                                                     ││                                                     │
+│  This response is streamed token by token from a    ││                                                     │
+│  local mock server, so no API key▍                  ││                                                     │
+╰─────────────────────────────────────────────────────╯╰─────────────────────────────────────────────────────╯
+╭ → Hello! Show me some markdown ────────────────────────────────────────────────────────────────────────────╮
+│› working… (Esc or Ctrl+C interrupts)                                                                       │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ yanked 3 lines (clipboard)                   ^K transcript  M-A attachments  F1 help  ^P commands  F2 model
+
+===== P2. Both finished =====
+  clanker  │ openai/mock │ tools on │ 2 panes
+╭ ● Hello! Show me some markdown ─────────────────────╮╭ ● Hello from the second pane ───────────────────────╮
+│  │     println!("hello from the mock");             ││▍ You                                                │
+│  │ }                                                ││  Hello from the second pane                         │
+│  └─                                                 ││                                                     │
+│                                                     ││▍ Assistant mock                                     │
+│  - Tools sent: true                                 ││  Mock reply                                         │
+│  - Messages in context: 10                          ││                                                     │
+│                                                     ││  You said: Hello from the second pane               │
+│▍ You                                                ││                                                     │
+│  And hello again from the first                     ││  This response is streamed token by token from a    │
+│                                                     ││  local mock server, so no API key was used.         │
+│▍ Assistant mock                                     ││                                                     │
+│  Mock reply                                         ││  ┌─ rust                                            │
+│                                                     ││  │ fn main() {                                      │
+│  You said: And hello again from the first           ││  │     println!("hello from the mock");             │
+│                                                     ││  │ }                                                │
+│  This response is streamed token by token from a    ││  └─                                                 │
+│  local mock server, so no API key was used.         ││                                                     │
+│                                                     ││  - Tools sent: true                                 │
+│  ┌─ rust                                            ││  - Messages in context: 2                           │
+│  │ fn main() {                                      ││                                                     │
+│  │     println!("hello from the mock");             ││                                                     │
+│  │ }                                                ││                                                     │
+│  └─                                                 ││                                                     │
+│                                                     ││                                                     │
+│  - Tools sent: true                                 ││                                                     │
+│  - Messages in context: 12                          ││                                                     │
+│                                                     ││                                                     │
+╰─────────────────────────────────────────────────────╯╰─────────────────────────────────────────────────────╯
+╭ → Hello! Show me some markdown ────────────────────────────────────────────────────────────────────────────╮
+│› Message, or / for commands                                                                                │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ “Hello from the second pane” finished — /resume to view
+

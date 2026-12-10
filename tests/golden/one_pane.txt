@@ -1,0 +1,24 @@
+ openai/gpt │  chat                                                             
+▍ You                                                                           
+  hello there                                                                   
+                                                                                
+▍ Assistant m                                                                   
+  Hi! Bold and code.                                                            
+                                                                                
+  ┌─ rust                                                                       
+  │ fn main() {}                                                                
+  └─                                                                            
+  Done.                                                                         
+                                                                                
+▍ You                                                                           
+  thanks                                                                        
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+╭──────────────────────────────────────────────────────────────────────────────╮
+│› a draft                                                                     │
+│  with two lines                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ ○ first chat                                                                   

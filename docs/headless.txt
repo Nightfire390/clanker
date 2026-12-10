@@ -1,0 +1,111 @@
+$ clanker -x "Hello! Show me some markdown" -x "Please remind me to stretch" --linger 8
+## Mock reply
+
+You said: **Hello! Show me some markdown**
+
+This response is streamed token by token from a local mock server, so no API key was used.
+
+```rust
+fn main() {
+    println!("hello from the mock");
+}
+```
+
+- Tools sent: `true`
+- Messages in context: 2
+I'll schedule that. 
+[tool] harness_schedule_add {"args":{"text":"time to stretch"},"delay_seconds":5,"handler":"remind"}
+[tool result] harness_schedule_add: { "args": { "text": "time to stretch" }, "due": "2026-12-10T17:59:32+05:30", "every_seconds": null, "fired": 0, "handler…
+The tool returned:
+
+> {   "args": {     "text": "time to stretch"   },   "due": "2026-12-10T17:59:32+05:30",   "every_seconds": null,   "fired": 0,   "handler": "remind",   "id": "s-
+
+(This is a canned mock reply that echoes the tool result.)
+[schedule] s-20261210-175927-e8fd fired -> remind
+## Mock reply
+
+You said: **[scheduled reminder] time to stretch**
+
+This response is streamed token by token from a local mock server, so no API key was used.
+
+```rust
+fn main() {
+    println!("hello from the mock");
+}
+```
+
+- Tools sent: `true`
+- Messages in context: 8
+[exit 0]
+
+$ clanker --list-runs
+20261210-175925-e488  2026-12-10 17:59  Hello! Show me some markdown
+
+$ clanker replay last
+## Hello! Show me some markdown  (created as "New chat", 2026-12-10 17:59:25 +05:30)
+
+> user: Hello! Show me some markdown
+
+   [request openai/mock]
+assistant: ## Mock reply
+
+You said: **Hello! Show me some markdown**
+
+This response is streamed token by token from a local mock server, so no API key was used.
+
+```rust
+fn main() {
+    println!("hello from the mock");
+}
+```
+
+- Tools sent: `true`
+- Messages in context: 2
+   [tokens in 888 out 42]
+
+> user: Please remind me to stretch
+
+   [request openai/mock]
+assistant: I'll schedule that. 
+   ⚙ harness_schedule_add({"args":{"text":"time to stretch"},"delay_seconds":5,"handler":"remind"})
+   [tokens in 979 out 2]
+
+-- schedule s-20261210-175927-e8fd registered by model: remind due 2026-12-10 17:59:32 +05:30
+
+   ↳ harness_schedule_add: { "args": { "text": "time to stretch" }, "due": "2026-12-10T17:59:32+05:30", "every_seconds": null, "fired": 0, "handler": "remind", "id": "s-20261210-175927-e8…
+
+   [request openai/mock]
+assistant: The tool returned:
+
+> {   "args": {     "text": "time to stretch"   },   "due": "2026-12-10T17:59:32+05:30",   "every_seconds": null,   "fired": 0,   "handler": "remind",   "id": "s-
+
+(This is a canned mock reply that echoes the tool result.)
+   [tokens in 1129 out 49]
+
+-- schedule s-20261210-175927-e8fd fired: remind({"text":"time to stretch"}) late 1 ms 2026-12-10 17:59:32 +05:30
+
+> user: [scheduled reminder] time to stretch
+
+   [request openai/mock]
+assistant: ## Mock reply
+
+You said: **[scheduled reminder] time to stretch**
+
+This response is streamed token by token from a local mock server, so no API key was used.
+
+```rust
+fn main() {
+    println!("hello from the mock");
+}
+```
+
+- Tools sent: `true`
+- Messages in context: 8
+   [tokens in 1220 out 42]
+
+-- stopped: shutdown 2026-12-10 17:59:42 +05:30
+
+-- 37 events · 3 user · 4 responses · 1 tool calls · 0 interrupted · 1 schedule fires
+$ clanker --list-runs   (after the TUI session)
+20261210-175944-eba3  2026-12-10 18:00  Hello! Show me some markdown
+20261210-180028-cf42  2026-12-10 18:00  Hello from the second pane

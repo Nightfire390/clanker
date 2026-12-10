@@ -1,0 +1,7 @@
+{"data":{"meta":{},"name":"old chat"},"seq":1,"ts":1764563410000,"type":"run.created","v":1}
+{"data":{"source":"tui","text":"hello from v0.11"},"seq":2,"ts":1764563411000,"type":"user.message","v":1}
+{"data":{"messages":1,"model":"m","provider":"mock","tools":[]},"seq":3,"ts":1764563412000,"type":"model.request","v":1}
+{"data":{"model":"m","provider":"mock","text":"hi, old reply","tool_calls":[],"usage":{"input":3,"output":2}},"seq":4,"ts":1764563413000,"type":"model.response","v":1}
+{"data":{"args":{"ms":5000},"call_id":"c1","name":"ref_slow","source":"model"},"seq":5,"ts":1764563414000,"type":"tool.call","v":1}
+{"data":{"call_id":"c1","name":"ref_slow","outcome":"unknown"},"seq":6,"ts":1764563415000,"type":"tool.call.interrupted","v":1}
+{"data":{"reason":"shutdown"},"seq":7,"ts":1764563420000,"type":"run.stopped","v":1}

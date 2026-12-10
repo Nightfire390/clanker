@@ -1,0 +1,181 @@
+# 2. Providers, keys and models
+
+[Manual index](../MANUAL.md) · previous: [1. Getting started](01-getting-started.md) · next: [3. The defaults](03-defaults.md)
+
+A **provider** is a named API endpoint plus the models it serves. Providers
+are set with `h.api.config.set{ providers = ... }`; the built-in config sets
+up `openai`, `anthropic` and `gemini` for you (see
+[3. The defaults](03-defaults.md#providers-and-the-starting-model)).
+
+## Provider kinds and their status
+
+| `kind` | aliases | wire protocol | status |
+|---|---|---|---|
+| `openai` | `openai_compatible`, `openai-compat`, `openai-compatible` | `POST {base_url}/chat/completions`, SSE streaming, `Authorization: Bearer` | **tested with real keys** (OpenAI and OpenAI-compatible servers) |
+| `anthropic` | `claude` | `POST {base_url}/v1/messages`, SSE, `x-api-key`, `anthropic-version: 2023-06-01` | implemented and covered by mock-server tests; **not yet tested with a real key** |
+| `gemini` | `google` | `POST {base_url}/models/{model}:streamGenerateContent?alt=sse`, `x-goog-api-key` | implemented and covered by mock-server tests; **not yet tested with a real key** |
+
+All three stream text, support tool calls (Gemini thought signatures are kept
+and sent back), and report token usage. Anthropic "thinking" deltas are
+ignored.
+
+## Every provider field
+
+```lua
+-- tested
+h.api.config.set{
+  providers = {
+    local_llm = {
+      kind = "openai",                       -- required: openai | anthropic | gemini
+      base_url = "http://localhost:11434/v1",-- default: the provider's public API
+      api_key_env = "LOCAL_KEY",             -- variable (or secrets.toml entry) with the key
+      models = { "llama3.1", "qwen2.5" },    -- what pickers and completion offer
+      default_model = "llama3.1",            -- default: the first entry of models
+      max_tokens = 2048,                     -- reply limit (sent to the API; also the context reserve)
+      temperature = 0.2,                     -- sent when set
+      context_window = 32768,                -- tokens, for every model of this provider
+      context_windows = { ["qwen2.5"] = 131072 }, -- per-model override
+      stream_usage = true,                   -- openai only: ask for usage in the stream (default true)
+      headers = { ["X-Org"] = "research" },  -- extra HTTP headers (treated as secrets)
+    },
+  },
+  default_model = "local_llm/llama3.1",
+}
+assert(h.api.model.resolve("local_llm") == "local_llm/llama3.1")
+assert(h.api.model.context_window("local_llm/qwen2.5").limit == 131072)
+```
+
+| field | default | notes |
+|---|---|---|
+| `kind` | — (required) | see the table above |
+| `base_url` | `https://api.openai.com/v1`, `https://api.anthropic.com`, `https://generativelanguage.googleapis.com` (Gemini adds `/v1beta` unless the URL already ends in `/v1` or `/v1beta`) | a trailing `/` is fine |
+| `api_key_env` | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` | looked up in the environment, then in `<config dir>/secrets.toml` |
+| `api_key` | none | an inline key. **Avoid**: it lives in your config file. It is redacted in `h.api.config.get` |
+| `models` | `{}` | any model name can still be used with `provider/model` |
+| `default_model` | the first of `models` | |
+| `max_tokens` | provider default (Anthropic needs one; the defaults set 4096) | `h.api.model.request{ max_tokens = n }` overrides it per request |
+| `temperature` | provider default | also per request |
+| `context_window`, `context_windows` | see below | used by context trimming |
+| `stream_usage` | `true` | turn off for OpenAI-compatible servers that reject `stream_options` |
+| `headers` | `{}` | e.g. OpenRouter's `HTTP-Referer`; values are shown as `***` by `config.get` |
+
+Unknown fields are an error (a typo such as `modles` is reported, not
+ignored). Provider names must be non-empty and contain no `/`.
+
+`config.set` **merges** into what is already set: tables merge key by key,
+lists and plain values replace, and `false` removes a table entry. So
+`h.api.config.set{ providers = { openai = { models = {...} } } }` changes
+only the model list of the default `openai` provider, and
+`h.api.config.set{ providers = { gemini = false } }` removes a provider.
+
+## Keys and secrets
+
+A key is never stored by Clanker. In order, it comes from:
+
+1. `api_key` in the provider table (discouraged);
+2. the environment variable named by `api_key_env`;
+3. the same name in `<config dir>/secrets.toml`:
+
+```toml
+OPENAI_API_KEY = "sk-..."
+BRAVE_API_KEY = "..."
+```
+
+Your config reads secrets with `h.api.secret.get(name)` (string or nil) and
+`h.api.secret.has(name)` (boolean); use them for tool API keys and MCP
+tokens. The model has no tool that can read the environment, `secrets.toml`
+or your config. Error messages from providers are scrubbed of the key before
+they are shown or stored.
+
+## Choosing a model
+
+A model is named by a **spec**:
+
+| spec | means |
+|---|---|
+| `"openai/gpt-4o"` | that provider, that model (any model name works, listed or not) |
+| `"openai"` | that provider's `default_model` |
+| `"gpt-4o"` | the first provider that lists this model |
+| `nil` | the global `default_model`, else the first provider's default |
+
+```lua
+-- tested
+h.api.config.set{
+  providers = { p = { kind = "openai", models = { "a", "b" } } },
+  default_model = "p/b",
+}
+assert(h.api.model.resolve("a") == "p/a")   -- always "provider/model"
+assert(h.api.model.resolve("p") == "p/a")   -- the provider's default model
+assert(h.api.model.default() == "p/b")      -- the global default
+for _, p in h.api.model.list() do           -- every provider
+  -- p.name, p.kind ("openai-compatible" | "anthropic" | "gemini"), p.base_url,
+  -- p.models, p.default_model, p.has_key
+  assert(p.name == "p" and p.kind == "openai-compatible" and p.has_key == false)
+end
+local cw = h.api.model.context_window("p/a")
+-- {limit, reserve, source = "config" | "builtin" | "fallback", provider, model}
+assert(cw.limit == 32768 and cw.reserve == 4096 and cw.source == "fallback")
+```
+
+With the defaults, `/model` (F2) opens a picker, `/model provider/model` or
+`/model name` switches, and `/provider name` switches to a provider's default
+model. The choice is saved (state key `clanker.model`) and restored on the
+next start.
+
+## Context windows
+
+`h.api.model.context_window(spec)` returns `{limit, reserve, source,
+provider, model}`; `limit` is the context size in tokens, resolved in this
+order (`source` is `"config"` for 1–2, `"builtin"` for 3, `"fallback"`
+for 4):
+
+1. `context_windows[model]` of the provider;
+2. the provider's `context_window`;
+3. a built-in table, matched by substring of the model name (first match
+   wins): `claude` 200 000 · `gemini-1.5-pro` 2 000 000 · `gemini` 1 000 000 ·
+   `gpt-4.1` 1 000 000 · `gpt-5` 400 000 · `gpt-4o` 128 000 · `gpt-4-turbo`
+   128 000 · `o1`/`o3`/`o4` 200 000 · `grok-4` 256 000 · `grok` 131 072 ·
+   `deepseek` 128 000 · `mistral-large` 128 000 · `llama-3` 128 000 ·
+   `qwen` 32 768;
+4. otherwise 32 768.
+
+The window is used by context trimming
+([15. Attachments and context](15-attachments-and-context.md#context-trimming)),
+which keeps the conversation under `window - reserve`, where the reserve is
+the provider's `max_tokens` or 4096.
+
+## Calling a model yourself
+
+`h.api.model.request{...}` streams one reply and returns a table; the chat
+loop of the defaults is built on it. Its options and result are described in
+[11. Runs, loops and models](11-runs-and-models.md#hapimodelrequest). A few
+useful facts here:
+
+- the request is logged in the run's file as `model.request` and the answer
+  as `model.response` (or `model.interrupted` / `model.error`);
+- an error (no key, HTTP 401, network down, ...) is **returned** as
+  `{ error = "..." }`, not raised, so a loop can show it and carry on;
+- `max_tokens` and `temperature` can be given per request.
+
+## Recipes
+
+```lua
+-- example only: OpenRouter, Groq, xAI and Ollama side by side
+h.api.config.set{
+  providers = {
+    openrouter = { kind = "openai", base_url = "https://openrouter.ai/api/v1",
+                   api_key_env = "OPENROUTER_API_KEY", models = { "anthropic/claude-sonnet-4.5" },
+                   headers = { ["HTTP-Referer"] = "https://example.com" } },
+    groq   = { kind = "openai", base_url = "https://api.groq.com/openai/v1",
+               api_key_env = "GROQ_API_KEY", models = { "llama-3.3-70b-versatile" } },
+    xai    = { kind = "openai", base_url = "https://api.x.ai/v1",
+               api_key_env = "XAI_API_KEY", models = { "grok-4" } },
+    ollama = { kind = "openai", base_url = "http://localhost:11434/v1",
+               api_key_env = "OLLAMA_KEY", models = { "llama3.1" }, stream_usage = false },
+  },
+}
+```
+
+Note that the OpenRouter model name contains a `/`: use
+`"openrouter/anthropic/claude-sonnet-4.5"` as the spec (the part before the
+first `/` is the provider).

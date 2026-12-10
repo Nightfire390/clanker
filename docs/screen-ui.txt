@@ -1,0 +1,180 @@
+===== U1. '/': slash commands defined in Lua (clanker.defaults via h.api.ui.command) =====
+  clanker  │ openai/mock │ tools on │ Hello! Show me some markdown
+▍ Assistant mock
+  The tool returned:
+
+  > {   "args": {     "text": "time to stretch"   },   "due": "2026-12-10T17:59:55+05:30",   "every_seconds":
+  null,   "fired": 0,   "handler": "remind",   "id": "s-
+
+  (This is a canned mock reply that echoes the tool result.)
+
+  ⏰ wakeup: remind
+
+▍ You
+  [scheduled reminder] time to stretch
+
+▍ Assistant mock
+  Mock reply
+
+  You said: [scheduled reminder] time to stretch
+ ╭────────────────────────────────────────────────────────────────────╮
+ │ /attachments  [clear] — Pending attachments (Enter previews, Del re│ no API key was used.
+ │ /clear        Start over in this pane (the old conversation stays i│
+ │ /close        Close the focused pane                               │
+ │ /delete       [name|id] — Delete this conversation, or a saved one │
+ │ /focus        <pane> — Give a pane the keyboard (input, transcript │
+ │ /help         Keys and commands                                    │
+ │ /layout       [name] — Switch the screen layout (no argument: picke│
+ │ /model        [provider/model] — Switch model (no argument: picker)│
+ │ /new          Start a new conversation                             │
+ │ /palette      Command palette                                      │
+ ╰────────────────────────────────────────────────────────────────────╯
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│› /                                                                                                         │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ ● Hello! Show me some markdown               ^K transcript  M-A attachments  F1 help  ^P commands  F2 model
+
+===== U2. '/th' + Tab: '/theme ' with argument completion =====
+  clanker  │ openai/mock │ tools on │ Hello! Show me some markdown
+▍ Assistant mock
+  The tool returned:
+
+  > {   "args": {     "text": "time to stretch"   },   "due": "2026-12-10T17:59:55+05:30",   "every_seconds":
+  null,   "fired": 0,   "handler": "remind",   "id": "s-
+
+  (This is a canned mock reply that echoes the tool result.)
+
+  ⏰ wakeup: remind
+
+▍ You
+  [scheduled reminder] time to stretch
+
+▍ Assistant mock
+  Mock reply
+
+  You said: [scheduled reminder] time to stretch
+
+  This response is streamed token by token from a local mock server, so no API key was used.
+
+  ┌─ rust
+ ╭────────────────────────────────────────────────────────────────────╮
+ │ /theme default                                                     │
+ │ /theme tokyonight                                                  │
+ │ /theme catppuccin-mocha                                            │
+ │ /theme gruvbox                                                     │
+ │ /theme nord                                                        │
+ │ /theme light                                                       │
+ ╰────────────────────────────────────────────────────────────────────╯
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│› /theme                                                                                                    │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ ● Hello! Show me some markdown               ^K transcript  M-A attachments  F1 help  ^P commands  F2 model
+
+===== U3. Ctrl+P: command palette =====
+  clanker  │ openai/mock │ tools on │ Hello! Show me some markdown
+▍ Assistant mock
+  The tool returned╭ Commands ────────────────────────────────────────────────────────────╮
+                   │ filter: ▏                                                            │
+  > {   "args": {  │ /attachments        Pending attachments (Enter previews, Del removes)│  "every_seconds":
+  null,   "fired": │ /clear              Start over in this pane (the old conversation sta│
+                   │ /close              Close the focused pane                           │
+  (This is a canned│ /delete             Delete this conversation, or a saved one         │
+                   │ /focus              Give a pane the keyboard (input, transcript or a │
+  ⏰ wakeup: remind│ /help               Keys and commands                                │
+                   │ /layout             Switch the screen layout (no argument: picker)   │
+▍ You              │ /model              Switch model (no argument: picker)               │
+  [scheduled remind│ /new                Start a new conversation                         │
+                   │ /prompt             Use a named prompt for this conversation         │
+▍ Assistant mock   │ /provider           Switch to a provider's default model             │
+  Mock reply       │ /quit               Quit                                             │
+                   │ /reload             Reload the config                                │
+  You said: [schedu│ /rename             Rename this conversation                         │
+                   │ /resume             Open a saved conversation (no argument: picker)  │
+  This response is │ /retry              Send your last message again                     │.
+                   │ /schedules          Pending schedules (Del cancels)                  │
+  ┌─ rust          │ /sessions           Saved conversations (resume / delete)            │
+  │ fn main() {    │ /split              Open a new conversation next to this one         │
+  │     println!("h│ /status             Config, model, key, tools, search and theme      │
+  │ }              │ /system             Set this conversation's system prompt (empty: def│
+  └─               │ /theme              Switch theme (no argument: picker with preview)  │
+                   │ /toggle             Show or hide a pane                              │
+  - Tools sent: tru│ /tools              Toggle or list tools                             │
+  - Messages in con│ /vim                Vim editing (normal/insert/visual, : commands); n│
+                   │ transcript          ^K                                               │
+╭──────────────────│ yank message        M-Y                                              │──────────────────╮
+│› Message, or / fo╰ ↑↓ select · type to filter · Enter choose · Esc close ───────────────╯                  │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ ● Hello! Show me some markdown               ^K transcript  M-A attachments  F1 help  ^P commands  F2 model
+
+===== U4. F1: keys (h.api.keymap.set) and commands =====
+  clanker  │ openai/mock │ tools on │ Hello! Show me some markdown
+▍ Assistant mock ╭ Help ────────────────────────────────────────────────────────────────────╮
+  The tool return│ Keys  (standard editor mode · h.api.keymap.list('e'))                    │
+                 │  <C-k>                   transcript                                      │
+  > {   "args": {│  <A-y>                   yank message                                    │"every_seconds":
+  null,   "fired"│  <A-c>                   yank code block                                 │
+                 │  <C-y>                   paste                                           │
+  (This is a cann│  <A-a>                   attachments                                     │
+                 │  <A-v>                   preview attachment                              │
+  ⏰ wakeup: remi│  <A-x>                   remove attachment                               │
+                 │  <F1>                    help                                            │
+▍ You            │  <C-p>                   commands                                        │
+  [scheduled remi│  <F2>                    model                                           │
+                 │  <F3>                    chats                                           │
+▍ Assistant mock │  <F4>                    theme                                           │
+  Mock reply     │  <A-Right>               next pane                                       │
+                 │  <A-Left>                prev pane                                       │
+  You said: [sche│  <F6>                    next pane                                       │
+                 │  <S-F6>                  focus prev                                      │
+  This response i│  <C-o>                   model                                           │
+                 │  <C-r>                   chats                                           │
+  ┌─ rust        │  <C-t>                   tools                                           │
+  │ fn main() {  │  <C-n>                   new chat                                        │
+  │     println!(│  <Esc>                   interrupt                                       │
+  │ }            │  <C-Home>                top                                             │
+  └─             │  <C-End>                 bottom                                          │
+                 │  <C-l>                   latest                                          │
+  - Tools sent: t│  <S-Up>                  scroll up                                       │
+  - Messages in c│  <S-Down>                scroll down                                     │
+                 │  Enter                   send                                            │
+╭────────────────│  Alt/Shift+Enter         newline                                         │────────────────╮
+│› Message, or / │  PgUp/PgDn               scroll                                          │                │
+╰────────────────╰──────────────────────────────────────────────────────────────────────────╯────────────────╯
+ ● Hello! Show me some markdown               ^K transcript  M-A attachments  F1 help  ^P commands  F2 model
+
+===== U5. F4: theme picker (h.api.ui.pick) with live preview =====
+  clanker  │ openai/mock │ tools on │ Hello! Show me some markdown
+▍ Assistant mock
+  The tool returned:
+
+  > {   "args": {     "text": "time to stretch"   },   "due": "2026-12-10T17:59:55+05:30",   "every_seconds":
+  null,   "fired": 0,   "handler": "remind",   "id": "s-
+
+  (This is a canned mock reply that echoes the tool result.)
+
+  ⏰ wakeup: remind
+
+▍ You
+  [scheduled remind╭ Theme ───────────────────────────────────────────────────────────────╮
+                   │ filter: ▏                                                            │
+▍ Assistant mock   │ default                                                              │
+  Mock reply       │ tokyonight                                                           │
+                   │ catppuccin-mocha                                                     │
+  You said: [schedu│ gruvbox                                                              │
+                   │ nord                                                                 │
+  This response is │ light                                                                │.
+                   │                                                                      │
+  ┌─ rust          ╰ ↑↓ select · type to filter · Enter choose · Esc close ───────────────╯
+  │ fn main() {
+  │     println!("hello from the mock");
+  │ }
+  └─
+
+  - Tools sent: true
+  - Messages in context: 8
+
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│› Message, or / for commands                                                                                │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ ● Hello! Show me some markdown               ^K transcript  M-A attachments  F1 help  ^P commands  F2 model
+

@@ -1,0 +1,36 @@
+===== L1. examples/layout.lua: a sidebar of Lua panes (schedules, tools, context), ASCII borders and glyphs =====
+  clanker  | openai/mock | tools on | Hello! Show me some markdown
+| You                                                                      + Schedules ----------------------+
+  Hello! Show me some markdown                                             |no reminders                     |
+                                                                           |ask: remind me in 10 minutes     |
+| Assistant mock                                                           |                                 |
+  Mock reply                                                               |                                 |
+                                                                           |                                 |
+  You said: Hello! Show me some markdown                                   |                                 |
+                                                                           |                                 |
+  This response is streamed token by token from a local mock server, so no |                                 |
+  API key was used.                                                        |                                 |
+                                                                           |                                 |
+  +- rust                                                                  |                                 |
+  | fn main() {                                                            +---------------------------------+
+  |     println!("hello from the mock");                                   + Tools --------------------------+
+  | }                                                                      |v   fetch_url                    |
+  +-                                                                       |v   harness_time_now             |
+                                                                           |v   harness_schedule_add         |
+  - Tools sent: true                                                       |v   harness_schedule_list        |
+  - Messages in context: 2                                                 |v   harness_schedule_cancel      |
+                                                                           |v   harness_handler_list         |
+                                                                           |v   harness_state_get            |
+                                                                           |v   harness_state_set            |
+                                                                           |v   harness_run_list             |
+                                                                           |v   harness_run_read             |
+                                                                           +---------------------------------+
+                                                                           + Context ------------------------+
+                                                                           |~80 ........................   0%|
+                                                                           |of 32768 (fallback)              |
+                                                                           +---------------------------------+
++------------------------------------------------------------------------------------------------------------+
+|> Message, or / for commands                                                                                |
++------------------------------------------------------------------------------------------------------------+
+ * Hello! Show me some markdown               ^K transcript  M-A attachments  F1 help  ^P commands  F2 model
+

@@ -1,0 +1,31 @@
+[package]
+name = "clanker"
+version = "0.12.1"
+edition = "2024"
+rust-version = "1.85"
+default-run = "clanker"
+description = "Clanker: a Bring-Your-Own-Key terminal chat client: multi-provider streaming, sessions, safe web tools. No code execution, no unsafe."
+readme = "README.md"
+
+[dependencies]
+ratatui = "0.29"
+crossterm = { version = "0.28", features = ["event-stream"] }
+tokio = { version = "1", features = ["full"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+anyhow = "1"
+futures-util = "0.3"
+unicode-width = "0.2"
+clap = { version = "4", features = ["derive"] }
+directories = "5"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+url = "2"
+mlua = { version = "0.11", features = ["luau", "vendored", "async"] }
+notify = { version = "8", default-features = false, features = ["macos_fsevent"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true

@@ -1,0 +1,72 @@
+===== R1. The model calls the harness_schedule_add system tool (durable schedule, 'remind' handler from clanker.defaults) =====
+  clanker  │ openai/mock │ tools on │ Hello! Show me some markdown
+  └─
+
+  - Tools sent: true
+  - Messages in context: 2
+
+▍ You
+  Please remind me to stretch
+
+▍ Assistant mock
+  I'll schedule that.
+  ⚙ harness_schedule_add(args={"text":"time to stretch"}, delay_seconds=5, handler="remind")
+
+  ↳ harness_schedule_add result
+    {
+      "args": {
+        "text": "time to stretch"
+      },
+      "due": "2026-12-10T17:59:55+05:30",
+      "every_seconds": null,
+    … 6 more lines sent to the model (yim yanks all)
+
+▍ Assistant mock
+  The tool returned:
+
+  > {   "args": {     "text": "time to stretch"   },   "due": "2026-12-10T17:59:55+05:30",   "every_seconds":
+  null,   "fired": 0,   "handler": "remind",   "id": "s-
+
+  (This is a canned mock reply that echoes the tool result.)
+
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│› Message, or / for commands                                                                                │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ ● Hello! Show me some markdown               ^K transcript  M-A attachments  F1 help  ^P commands  F2 model
+
+===== R2. 5 s later the schedule fires: the handler wakes the conversation and the model answers =====
+  clanker  │ openai/mock │ tools on │ Hello! Show me some markdown
+▍ Assistant mock
+  The tool returned:
+
+  > {   "args": {     "text": "time to stretch"   },   "due": "2026-12-10T17:59:55+05:30",   "every_seconds":
+  null,   "fired": 0,   "handler": "remind",   "id": "s-
+
+  (This is a canned mock reply that echoes the tool result.)
+
+  ⏰ wakeup: remind
+
+▍ You
+  [scheduled reminder] time to stretch
+
+▍ Assistant mock
+  Mock reply
+
+  You said: [scheduled reminder] time to stretch
+
+  This response is streamed token by token from a local mock server, so no API key was used.
+
+  ┌─ rust
+  │ fn main() {
+  │     println!("hello from the mock");
+  │ }
+  └─
+
+  - Tools sent: true
+  - Messages in context: 8
+
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│› Message, or / for commands                                                                                │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ ● Hello! Show me some markdown               ^K transcript  M-A attachments  F1 help  ^P commands  F2 model
+
