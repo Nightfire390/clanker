@@ -1,7 +1,7 @@
 # Clanker
 
-A **Lua-extensible, bring-your-own-key agent harness** for the terminal, in
-safe Rust (`#![forbid(unsafe_code)]`). Version 0.12.1.
+A TUI **Lua-extensible, bring-your-own-key agent harness** for terminal, in
+safe Rust.
 
 The Rust core is a harness: it runs a sandboxed Luau VM, streams from model
 providers (OpenAI-compatible, Anthropic, Gemini), keeps every conversation as
@@ -183,16 +183,6 @@ Hot reload builds a fresh VM per generation; runs on the old generation
 finish their turn first. Headless mode is the same harness with a different
 frontend, which is how the tests drive it.
 
-## Upgrading
-
-From 0.11: the data directory is migrated on the first start, and a few API
-calls changed; see
-[Migrating from 0.11](docs/manual/19-troubleshooting.md#migrating-from-011).
-
-From 0.4: the TOML config is gone; Lua is the only config format. Your v0.4
-`sessions/*.json` are imported into runs on first start (the originals are
-kept), and the pre-rename `byok-tui` data directory is still picked up.
-
 ## Development
 
 ```
@@ -210,3 +200,7 @@ wakeup, a restart, the resumed run and a replay of the result. The docs tests
 run every API example and `-- tested` manual block, check that every
 command, option, hook, event type and CLI flag is documented, and resolve
 every internal link.
+
+## Caution
+
+This is a completely vibe-coded project, inspired by neovim, for personal use.
