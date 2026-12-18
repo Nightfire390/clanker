@@ -66,10 +66,19 @@ See a [headless session and replay](docs/headless.txt), or reproduce the screens
 ```bash
 cargo fmt --all -- --check
 cargo clippy --locked --all-targets -- -D warnings
-cargo test --locked --all-targets
+cargo build --locked --bins
+cargo test --locked --all-targets --no-fail-fast
 ```
 
-GitHub Actions runs these checks and uploads the Rust test coverage report as a `rust-coverage` artifact. To generate the HTML report locally, install `cargo-llvm-cov` and the `llvm-tools-preview` Rust component, then run `cargo llvm-cov --locked --all-targets --html`.
+The debug build is required because some tests run the `clanker-ref-mcp` helper as a subprocess. GitHub Actions uploads Rust test coverage as a `rust-coverage` artifact. To generate HTML coverage locally in Bash, install `cargo-llvm-cov` and the `llvm-tools-preview` Rust component, then build and test with the same instrumentation:
+
+```bash
+source <(cargo llvm-cov show-env --sh)
+cargo llvm-cov clean --workspace
+cargo build --locked --bins
+cargo test --locked --all-targets --no-fail-fast
+cargo llvm-cov report --html
+```
 
 Regenerate the API reference with `cargo run --locked -- --api-docs` and the Luau types with `cargo run --locked -- --api-types`. The test suite checks the documentation and runs its examples.
 

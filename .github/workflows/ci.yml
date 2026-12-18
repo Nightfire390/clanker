@@ -21,15 +21,20 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up Rust
+        id: rust
         run: |
           rustup toolchain install stable --profile minimal --component rustfmt --component clippy
           c++ --version  # vendored Luau requires a C++ compiler
       - name: Check formatting
         run: cargo +stable fmt --all -- --check
+      - name: Build debug binaries and run tests
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
+        run: |
+          cargo +stable build --locked --bins
+          cargo +stable test --locked --all-targets --no-fail-fast
       - name: Lint all targets
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
         run: cargo +stable clippy --locked --all-targets -- -D warnings
-      - name: Run tests
-        run: cargo +stable test --locked --all-targets
 
   coverage:
     name: Rust test coverage
@@ -44,11 +49,25 @@ jobs:
           rustup toolchain install stable --profile minimal --component llvm-tools-preview
           c++ --version
           cargo +stable install cargo-llvm-cov --version 0.9.3 --locked
-      - name: Generate HTML and LCOV reports
+      - name: Build instrumented binaries, run tests, and generate reports
+        shell: bash
         run: |
-          cargo +stable llvm-cov --locked --all-targets --html --output-dir coverage
+          coverage_env="$(cargo +stable llvm-cov show-env --sh)"
+          source /dev/stdin <<< "$coverage_env"
+          cargo +stable llvm-cov clean --workspace
+          cargo +stable build --locked --bins
+
+          test_status=0
+          cargo +stable test --locked --all-targets --no-fail-fast || test_status=$?
+          cargo +stable llvm-cov report
+          cargo +stable llvm-cov report --html --output-dir coverage
           cargo +stable llvm-cov report --lcov --output-path coverage/lcov.info
+          if (( test_status != 0 )); then
+            echo '::warning::Coverage reflects the tests that ran; the test suite failed.'
+          fi
+          exit "$test_status"
       - name: Upload coverage reports
+        if: ${{ !cancelled() && hashFiles('coverage/lcov.info') != '' }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: rust-coverage
