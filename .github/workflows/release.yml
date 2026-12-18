@@ -1,0 +1,99 @@
+name: Release binaries
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Build on native runners, with the platform C++ toolchain for Luau.
+          - target: x86_64-unknown-linux-gnu
+            runner: ubuntu-22.04
+            ext: tar.gz
+          - target: aarch64-apple-darwin
+            runner: macos-15
+            ext: tar.gz
+          - target: x86_64-apple-darwin
+            runner: macos-15-intel
+            ext: tar.gz
+          - target: x86_64-pc-windows-msvc
+            runner: windows-2022
+            ext: zip
+    env:
+      TARGET: ${{ matrix.target }}
+      ARCHIVE: clanker-${{ matrix.target }}.${{ matrix.ext }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Set up Rust
+        run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
+      - name: Build clanker
+        run: cargo +stable build --locked --release --bin clanker --target ${{ matrix.target }}
+      - name: Smoke-test and package (Linux and macOS)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          mkdir package dist
+          cp "target/$TARGET/release/clanker" README.md LICENSE package/
+          ./package/clanker --help
+          tar -czf "dist/$ARCHIVE" -C package clanker README.md LICENSE
+      - name: Smoke-test and package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path package,dist | Out-Null
+          Copy-Item -Path "target/$env:TARGET/release/clanker.exe",README.md,LICENSE -Destination package
+          & ./package/clanker.exe --help
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Compress-Archive -Path package/* -DestinationPath "dist/$env:ARCHIVE"
+      - name: Upload archive
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: release-${{ matrix.target }}
+          path: dist/${{ env.ARCHIVE }}
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub release
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download all release archives
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+      - name: Generate SHA-256 checksums and publish
+        working-directory: dist
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          archives=(
+            clanker-aarch64-apple-darwin.tar.gz
+            clanker-x86_64-apple-darwin.tar.gz
+            clanker-x86_64-pc-windows-msvc.zip
+            clanker-x86_64-unknown-linux-gnu.tar.gz
+          )
+          sha256sum "${archives[@]}" > SHA256SUMS
+          sha256sum --check SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" "${archives[@]}" SHA256SUMS --verify-tag --generate-notes

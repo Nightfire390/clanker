@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  checks:
+    name: Format, lint, and test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Set up Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+          c++ --version  # vendored Luau requires a C++ compiler
+      - name: Check formatting
+        run: cargo +stable fmt --all -- --check
+      - name: Lint all targets
+        run: cargo +stable clippy --locked --all-targets -- -D warnings
+      - name: Run tests
+        run: cargo +stable test --locked --all-targets
+
+  coverage:
+    name: Rust test coverage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Set up Rust and cargo-llvm-cov
+        run: |
+          rustup toolchain install stable --profile minimal --component llvm-tools-preview
+          c++ --version
+          cargo +stable install cargo-llvm-cov --version 0.9.3 --locked
+      - name: Generate HTML and LCOV reports
+        run: |
+          cargo +stable llvm-cov --locked --all-targets --html --output-dir coverage
+          cargo +stable llvm-cov report --lcov --output-path coverage/lcov.info
+      - name: Upload coverage reports
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: rust-coverage
+          path: coverage/
+          if-no-files-found: error
