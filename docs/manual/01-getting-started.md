@@ -23,7 +23,9 @@ Two promises hold for every config:
 
 ## Install
 
-You need Rust 1.85 or newer (`rustup update`).
+Build from source with a stable Rust toolchain (`rustup update stable`) and a
+C++ toolchain for the vendored Luau build: GCC or Clang on Linux, Xcode Command
+Line Tools on macOS, or Visual Studio C++ Build Tools on Windows.
 
 ```
 cargo build --release
@@ -34,8 +36,9 @@ cp target/release/clanker target/release/clanker-ref-mcp ~/.local/bin/
 by the tests and the MCP examples; you only need it if you follow
 [the MCP guide](../MCP.md).
 
-The program is pure safe Rust (`#![forbid(unsafe_code)]`); the Lua VM is the
-vendored Luau that `mlua` builds, so there is nothing else to install.
+Clanker's Rust code forbids unsafe code (`#![forbid(unsafe_code)]`). The build
+compiles the vendored Luau VM through `mlua`, so no separate Lua or Luau
+installation is needed.
 
 ## First run
 

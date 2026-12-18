@@ -469,7 +469,7 @@ mod tests {
     /// Needs internet access: `cargo test -- --ignored fetch_live`.
     /// Set CLANKER_TEST_ALLOW_CIDR (e.g. 198.18.0.0/15) behind a fake-IP DNS proxy.
     #[tokio::test]
-    #[ignore]
+    #[ignore = "requires live DNS and HTTPS access to example.com"]
     async fn fetch_live_example_com() {
         let mut cfg = FetchConfig::default();
         if let Ok(c) = std::env::var("CLANKER_TEST_ALLOW_CIDR") {
