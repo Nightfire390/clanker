@@ -1355,9 +1355,7 @@ impl Vim {
                 self.snapshot(input);
                 for l in l1..=l2 {
                     let (s, e) = block_span(b, l, c1, c2, eol);
-                    for i in s..e {
-                        b.c[i] = ch;
-                    }
+                    b.c[s..e].fill(ch);
                 }
                 b.cur = at(b, l1, c1);
             }
@@ -1438,11 +1436,11 @@ impl Vim {
                     self.snapshot(input);
                     for l in l1..=l2 {
                         let (s, e) = block_span(b, l, c1, c2, eol);
-                        for i in s..e {
-                            b.c[i] = match c {
-                                'u' => b.c[i].to_lowercase().next().unwrap_or(b.c[i]),
-                                'U' => b.c[i].to_uppercase().next().unwrap_or(b.c[i]),
-                                _ => toggle(b.c[i]),
+                        for ch in &mut b.c[s..e] {
+                            *ch = match c {
+                                'u' => ch.to_lowercase().next().unwrap_or(*ch),
+                                'U' => ch.to_uppercase().next().unwrap_or(*ch),
+                                _ => toggle(*ch),
                             };
                         }
                     }
@@ -1601,9 +1599,9 @@ impl Vim {
             Kind::Arg('r', c) => {
                 let (s, e) = self.visual_range(&b);
                 self.snapshot(input);
-                for i in s..e {
-                    if b.c[i] != '\n' {
-                        b.c[i] = c;
+                for ch in &mut b.c[s..e] {
+                    if *ch != '\n' {
+                        *ch = c;
                     }
                 }
                 b.cur = s;
@@ -1663,11 +1661,11 @@ impl Vim {
                 '~' | 'u' | 'U' => {
                     let (s, e) = self.visual_range(&b);
                     self.snapshot(input);
-                    for i in s..e {
-                        b.c[i] = match c {
-                            'u' => b.c[i].to_lowercase().next().unwrap_or(b.c[i]),
-                            'U' => b.c[i].to_uppercase().next().unwrap_or(b.c[i]),
-                            _ => toggle(b.c[i]),
+                    for ch in &mut b.c[s..e] {
+                        *ch = match c {
+                            'u' => ch.to_lowercase().next().unwrap_or(*ch),
+                            'U' => ch.to_uppercase().next().unwrap_or(*ch),
+                            _ => toggle(*ch),
                         };
                     }
                     b.cur = s;
@@ -2060,10 +2058,10 @@ fn obj_range(b: &Buf, inner: bool, o: char) -> Option<(usize, usize)> {
             };
             let mut depth = 0usize;
             let mut end = None;
-            for i in start + 1..n {
-                if b.c[i] == open {
+            for (i, &ch) in b.c.iter().enumerate().take(n).skip(start + 1) {
+                if ch == open {
                     depth += 1;
-                } else if b.c[i] == close {
+                } else if ch == close {
                     if depth == 0 {
                         end = Some(i);
                         break;

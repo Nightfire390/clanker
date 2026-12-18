@@ -3441,11 +3441,11 @@ fn v011_lua_panes_render_keys_refresh_and_errors() {
     let defs = o
         .ui_ops()
         .into_iter()
-        .filter_map(|op| match op {
+        .rev()
+        .find_map(|op| match op {
             UiOp::Panes { items } => Some(items),
             _ => None,
         })
-        .last()
         .unwrap();
     let hd = defs.iter().find(|d| d.id == "header").unwrap();
     assert_eq!(
@@ -3540,11 +3540,11 @@ fn v011_floats_open_close_and_hot_reload_keeps_layout() {
         items: o
             .ui_ops()
             .into_iter()
-            .filter_map(|op| match op {
+            .rev()
+            .find_map(|op| match op {
                 UiOp::Panes { items } if items.iter().any(|d| d.id == "pop") => Some(items),
                 _ => None,
             })
-            .last()
             .unwrap(),
     });
     app.on_ui(UiOp::PaneContent {
