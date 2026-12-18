@@ -163,3 +163,13 @@ jobs:
           else
             gh release create "$TAG" "${archives[@]}" SHA256SUMS --verify-tag --generate-notes
           fi
+
+          published=$(gh release view "$TAG" --json assets,isDraft \
+            --jq 'select(.isDraft == false) | .assets[] | select(.size > 0) | .name')
+          for asset in "${archives[@]}" SHA256SUMS; do
+            if ! grep -Fxq -- "$asset" <<< "$published"; then
+              echo "::error::Published release is missing $asset."
+              exit 1
+            fi
+            printf 'Verified published asset: %s\n' "$asset"
+          done
