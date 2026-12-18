@@ -6,6 +6,7 @@ rust-version = "1.85"
 default-run = "clanker"
 description = "Clanker: a Bring-Your-Own-Key terminal chat client: multi-provider streaming, sessions, safe web tools. No code execution, no unsafe."
 readme = "README.md"
+license = "GPL-3.0-or-later"
 
 [dependencies]
 ratatui = "0.29"
