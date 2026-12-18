@@ -200,7 +200,3 @@ wakeup, a restart, the resumed run and a replay of the result. The docs tests
 run every API example and `-- tested` manual block, check that every
 command, option, hook, event type and CLI flag is documented, and resolve
 every internal link.
-
-## Caution
-
-This is a completely vibe-coded project, inspired by neovim, for personal use.
