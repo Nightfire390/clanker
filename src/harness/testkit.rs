@@ -293,15 +293,20 @@ pub fn ref_mcp() -> String {
     bin_path("clanker-ref-mcp")
 }
 
-/// Path of a binary of this package (built by `cargo test`).
+/// Path of a package binary built with `cargo build --bins`.
 pub fn bin_path(name: &str) -> String {
     let exe = std::env::current_exe().unwrap();
-    let dir = exe.parent().unwrap().parent().unwrap();
-    let p = dir.join(name);
-    assert!(
-        p.exists(),
-        "build the binaries first: cargo build --bins ({})",
-        p.display()
+    let filename = format!("{name}{}", std::env::consts::EXE_SUFFIX);
+    // The test executable can live under `deps` or deeper under `build`.
+    // Packaged binaries still sit at the top of the profile directory.
+    for dir in exe.ancestors().skip(2) {
+        let candidate = dir.join(&filename);
+        if candidate.is_file() {
+            return candidate.display().to_string();
+        }
+    }
+    panic!(
+        "build the binaries first: cargo build --bins (could not find {filename} above {})",
+        exe.display()
     );
-    p.display().to_string()
 }

@@ -1,205 +1,86 @@
 # Clanker
 
-A TUI **Lua-extensible, bring-your-own-key agent harness** for terminal, in
-safe Rust.
+Clanker is a bring-your-own-key terminal chat app and agent harness. Its Rust core runs a sandboxed Luau VM, streams from OpenAI-compatible, Anthropic, and Gemini providers, and supports MCP as both a client and a server. The built-in Lua config is a complete chat app. You can change or replace its chat loop, prompts, tools, commands, keys, and layout.
 
-The Rust core is a harness: it runs a sandboxed Luau VM, streams from model
-providers (OpenAI-compatible, Anthropic, Gemini), keeps every conversation as
-an append-only JSONL event file, fires durable schedules, speaks MCP in both
-directions and draws a TUI. **The agent itself is a Lua program** — the chat
-loop, prompts, tools, slash commands, keys, themes and status line all come
-from the config. The built-in config gives you a familiar chat app; replace
-any part of it, or all of it.
+![Clanker terminal chat](docs/screen-chat.png)
 
-**No code execution.** There is no shell or code-running tool, and Lua has
-no primitive to add one: no `io`, no `os.execute`, no runtime `load`, no
-process spawning except MCP servers the config *author* attaches. **File
-access is opt-in**: off by default, and when a config calls
-`h.api.fs.allow{ roots = {...} }` it gets read (and, with `write = true`,
-write) access inside those directories only, symlinks resolved; the model
-sees files only through tools the config defines. Network access from Lua
-goes through one guarded HTTP client (public addresses only, size/time caps).
-Keys stay in the environment or `secrets.toml`, never in config or state, and
-no shipped tool can read them.
+## Quickstart
 
-![chat](docs/screen-chat.png)
+1. Download the archive for your platform from [GitHub Releases](https://github.com/Nightfire390/clanker/releases) when binaries are available. Release targets are Linux x86-64 (GNU), macOS Apple silicon and Intel, and Windows x86-64 (MSVC). Compare the archive's SHA-256 hash with `SHA256SUMS` before extracting it, then put `clanker` (or `clanker.exe` on Windows) on your `PATH`.
+2. Set a provider key and open Clanker. For example, in a Bash-compatible shell:
 
-## Install
+   ```bash
+   export OPENAI_API_KEY=your-key
+   clanker
+   ```
 
-```
-cargo build --release            # Rust 1.85+
-cp target/release/clanker ~/.local/bin/
+   In PowerShell, set `$env:OPENAI_API_KEY = "your-key"` and run `clanker`. You can use `ANTHROPIC_API_KEY` or `GEMINI_API_KEY` instead. For a local or hosted OpenAI-compatible endpoint, see [provider setup](docs/manual/02-providers.md).
+3. Type a message and press **Enter**. Press **F1** for help, **Ctrl+P** for the command palette, or **Esc** to interrupt a reply.
+
+### Build from source
+
+Install a stable Rust toolchain and the platform's C++ build tools for the vendored Luau compiler (GCC or Clang on Linux, Xcode Command Line Tools on macOS, or Visual Studio C++ Build Tools on Windows). From a checkout, run:
+
+```bash
+cargo build --locked --release --bin clanker
 ```
 
-## Use
+The binary is in `target/release/`. The release archives do not include `clanker-ref-mcp`, the test and example server. See the [MCP guide](docs/MCP.md) to build it separately.
 
-```
-export OPENAI_API_KEY=...        # and/or ANTHROPIC_API_KEY, GEMINI_API_KEY
-clanker                          # TUI with the built-in config
-clanker -x "Summarise https://example.com"        # headless, one message
-echo "hi" | clanker --headless --json             # every harness event as JSON
-clanker --list-runs                               # saved conversations
-clanker replay last                               # transcript, no re-execution (--events: event sequence)
-clanker --init                                    # write ~/.config/clanker/init.lua to edit
-clanker mcp-serve --config examples/mcp-server.lua   # serve Lua tools over MCP stdio
-```
+## Use and customize
 
-`OPENAI_BASE_URL` + `MODEL` point the default config at any OpenAI-compatible
-server (Ollama, vLLM, OpenRouter, ...). `BRAVE_API_KEY`, `TAVILY_API_KEY` or
-`SEARXNG_URL` turn on `web_search`; `fetch_url` is always available.
-
-The default TUI: **Enter** sends, **Alt/Shift+Enter** newline, **/** commands
-with completion, **Ctrl+P** palette, **F1** help, **F2** model, **F3** chats,
-**F4** theme (live preview), **Ctrl+T** tools on/off, **Esc** interrupts,
-**/split** opens a second conversation beside the first (both can stream at
-once), **Alt+←/→** switch panes; a long paste becomes an attachment chip
-(`/attachments` lists them). **Layouts and panes** are Lua: rows and columns of
-built-in panes (chats, input, header, footer) and your own panes and floats
-with lists, gauges and tables (`/layout`, `/focus`, `/toggle`); see
-[examples/layout.lua](examples/layout.lua). The model can set reminders: it schedules
-the config's `remind` handler with `harness_schedule_add`, and the reminder
-wakes the conversation later — even after a restart.
-
-**Vim mode** (opt-in): `/vim`, or `setup({ editor = "vim" })` in your
-config, gives the input box normal/insert/visual/visual-block modes, motions,
-operators, text objects, registers, macros (`qa`, `@a`), marks, undo/redo, `.`
-repeat, `/` search and a `:` command line (`:theme nord`, `:q`; Tab opens the
-menu). In vim mode commands are `:commands` (there are no `/commands` in insert
-mode), Enter sends from normal mode and adds a line in insert mode, and Vim
-starts in normal mode. Every key, in either editor, is a
-Neovim-style mapping you can change from Lua:
-`h.api.keymap.set("n", "<leader>ff", "palette", { desc = "commands" })` — with
-`<leader>` (default Space), multi-key sequences, `timeoutlen` and a which-key
-popup. See [the Vim chapter](docs/manual/05-vim.md),
-[keymaps](docs/manual/07-keymaps.md) and [examples/vim.lua](examples/vim.lua).
-
-**Transcript cursor** (any editor): **Ctrl+K** gives the keyboard to the
-transcript, with a Vim-style cursor over the conversation: `hjkl w b e 0 $ gg
-G` with counts, `f/t`, `H M L`, `{ }`, `]m [m` messages, `]c [c` code blocks,
-`/ ? n N * #` search, `v V Ctrl-v` visual modes and `y yy Y yim yic` yanks.
-Yanks go to the registers the Vim input editor uses and to your system
-clipboard through OSC 52 (works over SSH; `clipboard = "none"` turns it off),
-copied as the original markdown without the UI chrome. `i`, `q`, Enter or Esc
-return to the input. Keys are mappings in modes `t`/`T`; see
-[the transcript chapter](docs/manual/06-transcript.md).
-
-| | |
-|---|---|
-| ![reminder](docs/screen-reminder.png) | ![parallel](docs/screen-parallel.png) |
-| A model-scheduled reminder firing 5 s later | Two runs streaming in parallel |
-| ![theme picker](docs/screen-theme-picker.png) | ![tokyonight](docs/screen-theme-tokyonight.png) |
-| F4 theme picker (a Lua `h.api.ui.pick`) | `/theme tokyonight` |
-| ![vim normal](docs/screen-vim-normal.png) | ![which-key](docs/screen-vim-whichkey.png) |
-| `/vim on`: starts in NORMAL; mode badge and a visual selection (`v e`) | `<Space>` pressed: which-key lists the leader mappings |
-| ![vim block](docs/screen-vim-block.png) | ![vim recording](docs/screen-vim-recording.png) |
-| `<C-v> j j l l`: visual block (`I` `A` `c` `d` `y` `r`) | `qa`: recording into a register, shown in the footer |
-| ![vim cmdline](docs/screen-vim-cmdline.png) | |
-| `:t` then Tab: the `:` menu opens on Tab only | |
-| ![transcript cursor](docs/screen-transcript-cursor.png) | ![transcript visual](docs/screen-transcript-visual.png) |
-| Ctrl+K: the transcript cursor, `[c` jumped to a code block | `V j j`: a line selection in the transcript, ready for `y` |
-| ![transcript search](docs/screen-transcript-search.png) | ![layout](docs/screen-layout.png) |
-| `/mock`, Enter, `n`: search matches highlighted | `examples/layout.lua`: Lua panes in a sidebar, ASCII borders and glyphs |
-
-Text captures: [docs/screen-chat.txt](docs/screen-chat.txt),
-[screen-ui.txt](docs/screen-ui.txt) (slash menu, palette, help, picker),
-[screen-reminder.txt](docs/screen-reminder.txt),
-[screen-parallel.txt](docs/screen-parallel.txt),
-[screen-transcript.txt](docs/screen-transcript.txt),
-[screen-layout.txt](docs/screen-layout.txt) and a headless session with
-its replay in [docs/headless.txt](docs/headless.txt). All are produced by
-[docs/capture.sh](docs/capture.sh) from the release binary running the
-**built-in default config** against a local mock model
-([examples/mock_server.rs](examples/mock_server.rs)), so no key is needed to
-reproduce them.
-
-## Configure
-
-A config is a Lua program. The smallest useful one — a whole agent with a
-provider, a tool, a chat loop and input routing — is
-[examples/from-scratch.lua](examples/from-scratch.lua) (under 50 lines, no
-defaults, so it has only `/quit`). The other end is
-[examples/minimal.lua](examples/minimal.lua): `require("clanker.defaults").setup()`
-gives you every command, menu, theme and key, and anything after it overrides
-or removes them ([the defaults chapter](docs/manual/03-defaults.md)). To
-tweak the built-in agent:
-
-```lua
--- ~/.config/clanker/init.lua
-require("clanker.defaults").setup({ theme = "tokyonight", max_rounds = 4 })
-
-h.api.tool.define{
-  name = "dice", description = "Roll an n-sided die",
-  input_schema = { sides = { type = "integer", required = true } },
-  handler = function(a) return tostring(math.random(1, a.sides)) end,
-}
+```bash
+clanker -x "Summarise https://example.com"         # headless, one prompt
+clanker --headless --json                         # read stdin; print events as JSON lines
+clanker --list-runs                               # list saved conversations
+clanker replay last                              # read the last transcript without re-execution
+clanker --init                                    # write an editable config in the platform config directory
+clanker mcp-serve --config examples/mcp-server.lua # expose Lua tools over MCP stdio
 ```
 
-Edits hot-reload. Read on:
+- **Terminal UI.** Split the view to stream two conversations at once. Use the [Vim input editor](docs/manual/05-vim.md), navigate and copy with the [transcript cursor](docs/manual/06-transcript.md), or define your own [layouts and panes](docs/manual/10-layouts-and-panes.md).
+- **Runs and reminders.** Conversations are append-only JSONL event logs. Replay reads the recorded events without running tools or calling the model. Scheduled reminders survive restarts.
+- **Lua config.** Start with [defaults plus overrides](examples/minimal.lua) or a [small agent from scratch](examples/from-scratch.lua). Edits hot-reload in the TUI. Run `clanker --check-config` to check the config without opening the TUI.
 
-- **[The manual](docs/MANUAL.md)** — twenty chapters, from the first run to
-  writing your own agent: providers, the defaults, the TUI and Vim mode,
-  keymaps, options, themes, layouts and panes, runs and models, tools and
-  schedules, hooks (every payload), a tutorial agent, attachments and
-  context, files and the security model, MCP, the event log and replay, the
-  CLI, troubleshooting and migrating. Its examples are run by the tests.
-- [docs/API.md](docs/API.md) — every `h.api` function with its Luau type,
-  errors and a runnable example per section. Generated by
-  `clanker --api-docs`; a test walks the live `h` table so it cannot drift.
-- [docs/clanker.d.luau](docs/clanker.d.luau) — the same API as Luau type
-  definitions (`clanker --api-types`) for completion and type checking with
-  luau-lsp ([editor setup](docs/manual/20-editor-and-reference.md)).
-- [docs/CONFIG.md](docs/CONFIG.md) — the configuration guide on one page.
-- [docs/MCP.md](docs/MCP.md) — attaching MCP servers (stdio/HTTP) and
-  `clanker mcp-serve`.
-- `clanker --print-defaults` / `--print-defaults=module` — the built-in config
-  and the `clanker.defaults` module it uses.
+## Security boundaries
 
-Examples: [minimal.lua](examples/minimal.lua) (defaults + your provider),
-[from-scratch.lua](examples/from-scratch.lua) (a whole agent, no defaults),
-[parallel-chat.lua](examples/parallel-chat.lua) (two agents answering
-concurrently; one reads the other's conversation file; coordination through
-`h.api.state.lock`), [mcp-server.lua](examples/mcp-server.lua) (a Lua-defined
-MCP server), [mcp-client.lua](examples/mcp-client.lua) (attaching an MCP
-server: tool allowlist, on/off, crash recovery, a remote HTTP server with a
-token from the environment), [vim.lua](examples/vim.lua) (Vim editing,
-mappings and the transcript cursor), [layout.lua](examples/layout.lua) (a
-custom screen: layout tree, Lua panes, a float, ASCII borders),
-[files.lua](examples/files.lua) (opt-in, read-only file access: the model
-reads your notes, and `:attach` attaches files).
+- **No shell or dynamic code execution.** There is no `io`, `os.execute`, or dynamic `load`. Clanker only spawns the MCP servers named by the config author. The model can call only the tools the config exposes.
+- **Files are opt-in.** Configs can allow specific directories. Access is read-only unless the config enables writes, and paths are checked after resolving symlinks. No shipped tool reads or writes files.
+- **Network and keys.** Lua's HTTP client limits requests to public addresses and applies size and time caps. Keep keys in the environment or `secrets.toml`, not in the Lua config. No shipped tool can read them.
 
-## Design in one paragraph
+See [files, HTTP, and the security model](docs/manual/16-files-http-security.md) for details.
 
-`h.api` is the whole surface: `config`, `secret`, `state` (namespaces,
-atomic `update`, cross-run `lock`), `time`, `json`, `util`, `spawn`,
-`cancel`, `http`, `hook`, `model`, `loop`/`run`, `tool`, `mcp`,
-`handler`/`schedule`, `system_tools`, `replay`, `ui`, `keymap`, `log`. Every
-conversation is `runs/<id>/conversation.jsonl`, typed events that are only
-ever appended, with hook effects recorded so replay re-runs nothing;
-interruption is cooperative and recorded (`model.interrupted`,
-`tool.call.interrupted` with the tool's reported outcome, or `unknown`),
-never silently retried. Schedules live in `schedules.json` and fire late
-after downtime; a schedule whose handler vanished is kept as an orphan.
-Hot reload builds a fresh VM per generation; runs on the old generation
-finish their turn first. Headless mode is the same harness with a different
-frontend, which is how the tests drive it.
+## Documentation
+
+| Start here | Covers |
+| --- | --- |
+| [User manual](docs/MANUAL.md) | Setup, providers, the terminal UI, replay, and CLI flags |
+| [Configuration guide](docs/CONFIG.md) and [examples](examples/) | Defaults, custom tools, keymaps, layouts, and a complete minimal agent |
+| [Lua API reference](docs/API.md) and [Luau types](docs/clanker.d.luau) | Every `h.api` function, runnable examples, and editor completion |
+| [MCP guide](docs/MCP.md) | Attach stdio or HTTP servers, or serve Clanker's tools to another client |
+
+See a [headless session and replay](docs/headless.txt), or reproduce the screenshots without a provider key using the [capture script](docs/capture.sh) and its mock model.
 
 ## Development
 
-```
-cargo test                                  # unit, integration, conformance and docs tests
-cargo clippy --all-targets -- -D warnings   # clean
-cargo fmt --check
-docs/capture.sh                             # regenerate the captures
-cargo run -- --api-docs > docs/API.md       # regenerate the reference
-cargo run -- --api-types > docs/clanker.d.luau
+```bash
+cargo fmt --all -- --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo build --locked --bins
+cargo test --locked --all-targets --no-fail-fast
 ```
 
-The integration test drives a mock model and the reference MCP server
-(`clanker-ref-mcp`) through an interrupted tool call, a model-scheduled
-wakeup, a restart, the resumed run and a replay of the result. The docs tests
-run every API example and `-- tested` manual block, check that every
-command, option, hook, event type and CLI flag is documented, and resolve
-every internal link.
+The debug build is required because some tests run the `clanker-ref-mcp` helper as a subprocess. GitHub Actions uploads Rust test coverage as a `rust-coverage` artifact. To generate HTML coverage locally in Bash, install `cargo-llvm-cov` and the `llvm-tools-preview` Rust component, then build and test with the same instrumentation:
+
+```bash
+source <(cargo llvm-cov show-env --sh)
+cargo llvm-cov clean --workspace
+cargo build --locked --bins
+cargo test --locked --all-targets --no-fail-fast
+cargo llvm-cov report --html
+```
+
+Regenerate the API reference with `cargo run --locked -- --api-docs` and the Luau types with `cargo run --locked -- --api-types`. The test suite checks the documentation and runs its examples.
 
 ## License
 

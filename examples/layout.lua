@@ -23,8 +23,8 @@ defaults.setup()
 local api = h.api
 local ui = api.ui
 
---ui.set_option("border", "ascii")
---ui.set_option("glyphs", "ascii")
+ui.set_option("border", "ascii")
+ui.set_option("glyphs", "ascii")
 
 -- The layout: the default screen with a sidebar column of fixed panes.
 defaults.layouts.wide = { "col",

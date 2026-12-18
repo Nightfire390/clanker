@@ -58,7 +58,7 @@ fn time<R>(f: impl FnOnce() -> R) -> (R, Duration) {
 }
 
 #[test]
-#[ignore]
+#[ignore = "manual release-mode benchmark with wall-clock limits"]
 fn bench_long_conversation_and_huge_paste() {
     let n = 2000;
     let (mut app, mut term) = app_with(n);
