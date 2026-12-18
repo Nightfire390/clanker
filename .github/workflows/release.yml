@@ -5,6 +5,15 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Stable version tag to publish from the default branch (empty only builds)
+        type: string
+        required: false
+      expected_sha:
+        description: Full, verified commit SHA to publish (required with a release tag)
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -71,17 +80,51 @@ jobs:
 
   publish:
     name: Publish GitHub release
-    if: ${{ github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v') }}
+    if: >-
+      (github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v')) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && inputs.release_tag != '')
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Validate release version and notes
+        id: release
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          notes=""
+          stable_tag='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            tag="$RELEASE_TAG"
+            if [[ ! "$tag" =~ $stable_tag || "$EXPECTED_SHA" != "$GITHUB_SHA" ]]; then
+              echo '::error::Enter a stable version tag and the exact SHA of this run.'
+              exit 1
+            fi
+            version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
+            if [[ "$tag" != "v$version" ]]; then
+              echo '::error::The version tag must match the package version in Cargo.toml.'
+              exit 1
+            fi
+          fi
+          if [[ "$tag" =~ $stable_tag && -s "docs/releases/$tag.md" ]]; then
+            notes="$GITHUB_WORKSPACE/docs/releases/$tag.md"
+          elif [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            echo '::error::A manual release requires nonempty notes at docs/releases/<tag>.md.'
+            exit 1
+          fi
+          printf 'tag=%s\nnotes=%s\n' "$tag" "$notes" >> "$GITHUB_OUTPUT"
       - name: Download all release archives
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
-          pattern: release-*
+          pattern: ${{ github.event_name == 'push' && 'release-*' || 'validation-*' }}
           path: dist
           merge-multiple: true
       - name: Generate SHA-256 checksums and publish
@@ -90,6 +133,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.release.outputs.tag }}
+          NOTES: ${{ steps.release.outputs.notes }}
         run: |
           archives=(
             clanker-aarch64-apple-darwin.tar.gz
@@ -99,4 +144,32 @@ jobs:
           )
           sha256sum "${archives[@]}" > SHA256SUMS
           sha256sum --check SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" "${archives[@]}" SHA256SUMS --verify-tag --generate-notes
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            # An existing tag is reusable only when it already points to this build.
+            # Creating it separately prevents the CLI from publishing a different commit on a race.
+            if ! gh api --method POST "repos/$GH_REPO/git/refs" \
+              -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" --silent; then
+              tagged_sha=$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" \
+                --jq '.object | select(.type == "commit") | .sha')
+              if [[ "$tagged_sha" != "$GITHUB_SHA" ]]; then
+                echo '::error::The existing tag does not point to the verified commit.'
+                exit 1
+              fi
+            fi
+          fi
+          if [[ -n "$NOTES" ]]; then
+            gh release create "$TAG" "${archives[@]}" SHA256SUMS --verify-tag \
+              --title "Clanker $TAG" --notes-file "$NOTES"
+          else
+            gh release create "$TAG" "${archives[@]}" SHA256SUMS --verify-tag --generate-notes
+          fi
+
+          published=$(gh release view "$TAG" --json assets,isDraft \
+            --jq 'select(.isDraft == false) | .assets[] | select(.size > 0) | .name')
+          for asset in "${archives[@]}" SHA256SUMS; do
+            if ! grep -Fxq -- "$asset" <<< "$published"; then
+              echo "::error::Published release is missing $asset."
+              exit 1
+            fi
+            printf 'Verified published asset: %s\n' "$asset"
+          done
