@@ -116,7 +116,7 @@ other values replace, `false` removes a table entry). Unknown keys raise.
 
 | setting | default | meaning |
 |---|---|---|
-| `providers` | `{}` (the defaults add three) | [2. Providers](02-providers.md) |
+| `providers` | `{}` (the defaults add four: `openai`, `anthropic`, `gemini`, `chatgpt`) | [2. Providers](02-providers.md) |
 | `default_model` | nil | a model spec |
 | `http.timeout_secs` | `15` | per request of `h.api.http.*` |
 | `http.max_bytes` | `2000000` | largest response body read |

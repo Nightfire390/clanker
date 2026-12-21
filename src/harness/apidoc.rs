@@ -40,7 +40,7 @@ pub const SECTIONS: &[Section] = &[
         entries: &[
             (
                 "h.api.config.set(tbl)",
-                "Merge settings. `providers = { name = { kind = \"openai\"|\"anthropic\"|\"gemini\", base_url?, api_key_env?, models?, default_model?, headers? } }`. Keys are never stored in config; use `api_key_env` (or the secrets file).",
+                "Merge settings. `providers = { name = { kind = \"openai\"|\"openai-responses\"|\"anthropic\"|\"gemini\", base_url?, api_key_env?, auth?, unofficial?, models?, default_model?, max_tokens?, temperature?, context_window?, context_windows?, stream_usage?, headers? } }`. Keys are never stored in config; use `api_key_env` (or the secrets file), or `auth = \"chatgpt\"` / `\"grok-oauth\"` for Rust-managed subscription OAuth.",
             ),
             (
                 "h.api.config.get(path?)",
@@ -64,7 +64,7 @@ pub const SECTIONS: &[Section] = &[
             ),
             (
                 "h.api.config.data_dir()",
-                "The data directory (`runs/`, `state/`, `schedules.json`, `harness.jsonl`, `logs/`).",
+                "The data directory (`runs/`, `state/`, `schedules.json`, `harness.jsonl`, `logs/`, `auth/`).",
             ),
             (
                 "h.api.config.source()",
@@ -279,7 +279,7 @@ pub const SECTIONS: &[Section] = &[
     },
     Section {
         title: "h.api.fs",
-        intro: "Opt-in file access, off by default: every function raises until the config calls `h.api.fs.allow`. Paths are canonicalised (symlinks resolved) and must stay inside a root; relative paths are relative to the first root; `~` is $HOME. Nothing can be executed. The model gets no file access unless the config defines tools that use these functions.",
+        intro: "Opt-in file access, off by default: every function raises until the config calls `h.api.fs.allow`. Paths are canonicalised (symlinks resolved) and must stay inside a root; relative paths are relative to the first root; `~` is $HOME. `<data dir>/auth/` and `<config dir>/secrets.toml` are always blocked even inside an allowed root. Nothing can be executed. The model gets no file access unless the config defines tools that use these functions.",
         entries: &[
             (
                 "h.api.fs.allow{roots, write?}",

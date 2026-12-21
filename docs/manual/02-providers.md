@@ -4,7 +4,7 @@
 
 A **provider** is a named API endpoint plus the models it serves. Providers
 are set with `h.api.config.set{ providers = ... }`; the built-in config sets
-up `openai`, `anthropic` and `gemini` for you (see
+up `openai`, `anthropic`, `gemini` and `chatgpt` for you (see
 [3. The defaults](03-defaults.md#providers-and-the-starting-model)).
 
 ## Provider kinds and their status
@@ -12,10 +12,11 @@ up `openai`, `anthropic` and `gemini` for you (see
 | `kind` | aliases | wire protocol | status |
 |---|---|---|---|
 | `openai` | `openai_compatible`, `openai-compat`, `openai-compatible` | `POST {base_url}/chat/completions`, SSE streaming, `Authorization: Bearer` | **tested with real keys** (OpenAI and OpenAI-compatible servers) |
+| `openai-responses` | `responses`, `openai_responses` | `POST {base_url}/responses`, SSE streaming, `Authorization: Bearer` | implemented and covered by mock-server tests; used by API-key Responses endpoints and subscription OAuth (`chatgpt`, opt-in `grok-oauth`) |
 | `anthropic` | `claude` | `POST {base_url}/v1/messages`, SSE, `x-api-key`, `anthropic-version: 2023-06-01` | implemented and covered by mock-server tests; **not yet tested with a real key** |
 | `gemini` | `google` | `POST {base_url}/models/{model}:streamGenerateContent?alt=sse`, `x-goog-api-key` | implemented and covered by mock-server tests; **not yet tested with a real key** |
 
-All three stream text, support tool calls (Gemini thought signatures are kept
+All four stream text, support tool calls (Gemini thought signatures are kept
 and sent back), and report token usage. Anthropic "thinking" deltas are
 ignored.
 
@@ -26,7 +27,7 @@ ignored.
 h.api.config.set{
   providers = {
     local_llm = {
-      kind = "openai",                       -- required: openai | anthropic | gemini
+      kind = "openai",                       -- required: openai | openai-responses | anthropic | gemini
       base_url = "http://localhost:11434/v1",-- default: the provider's public API
       api_key_env = "LOCAL_KEY",             -- variable (or secrets.toml entry) with the key
       models = { "llama3.1", "qwen2.5" },    -- what pickers and completion offer
@@ -48,8 +49,8 @@ assert(h.api.model.context_window("local_llm/qwen2.5").limit == 131072)
 | field | default | notes |
 |---|---|---|
 | `kind` | — (required) | see the table above |
-| `base_url` | `https://api.openai.com/v1`, `https://api.anthropic.com`, `https://generativelanguage.googleapis.com` (Gemini adds `/v1beta` unless the URL already ends in `/v1` or `/v1beta`) | a trailing `/` is fine |
-| `api_key_env` | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` | looked up in the environment, then in `<config dir>/secrets.toml` |
+| `base_url` | `https://api.openai.com/v1` (`openai` and `openai-responses`), `https://api.anthropic.com`, `https://generativelanguage.googleapis.com` (Gemini adds `/v1beta` unless the URL already ends in `/v1` or `/v1beta`) | a trailing `/` is fine; rejected when `auth` is `chatgpt` or `grok-oauth` (those are host-pinned) |
+| `api_key_env` | `OPENAI_API_KEY` (`openai` and `openai-responses`), `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` | looked up in the environment, then in `<config dir>/secrets.toml` |
 | `api_key` | none | an inline key. **Avoid**: it lives in your config file. It is redacted in `h.api.config.get` |
 | `models` | `{}` | any model name can still be used with `provider/model` |
 | `default_model` | the first of `models` | |
@@ -57,6 +58,8 @@ assert(h.api.model.context_window("local_llm/qwen2.5").limit == 131072)
 | `temperature` | provider default | also per request |
 | `context_window`, `context_windows` | see below | used by context trimming |
 | `stream_usage` | `true` | turn off for OpenAI-compatible servers that reject `stream_options` |
+| `auth` | `"api-key"` | `"api-key"`, `"chatgpt"` (aliases `"chatgpt-oauth"`, `"siwc"`), or `"grok-oauth"` (alias `"grok"`); see [Subscription OAuth](#subscription-oauth-openai-responses) |
+| `unofficial` | `false` | required opt-in (`true`) for unofficial OAuth providers such as `grok-oauth` |
 | `headers` | `{}` | e.g. OpenRouter's `HTTP-Referer`; values are shown as `***` by `config.get` |
 
 Unknown fields are an error (a typo such as `modles` is reported, not
@@ -108,7 +111,7 @@ assert(h.api.model.resolve("a") == "p/a")   -- always "provider/model"
 assert(h.api.model.resolve("p") == "p/a")   -- the provider's default model
 assert(h.api.model.default() == "p/b")      -- the global default
 for _, p in h.api.model.list() do           -- every provider
-  -- p.name, p.kind ("openai-compatible" | "anthropic" | "gemini"), p.base_url,
+  -- p.name, p.kind ("openai-compatible" | "openai-responses" | "anthropic" | "gemini"), p.base_url,
   -- p.models, p.default_model, p.has_key
   assert(p.name == "p" and p.kind == "openai-compatible" and p.has_key == false)
 end

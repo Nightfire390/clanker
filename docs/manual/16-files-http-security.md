@@ -14,7 +14,7 @@ boundaries.
 | the model | calls only tools in the registry, with validated arguments, through `pre_tool_call` hooks. It cannot define tools, attach MCP servers, change settings or read secrets |
 | files | off. `require` loads modules from the config directory only; `h.api.fs` raises until the config opts in with roots ([below](#file-access-opt-in)). No shipped tool reads or writes files |
 | network | Lua has one client, `h.api.http`, with the [HTTP guard](#the-http-guard). MCP HTTP servers are reached at the URL the config author wrote |
-| secrets | environment variables and `<config dir>/secrets.toml`, read only by `h.api.secret`. Never written to the config, run files or state; `harness_state_get` hides secret-looking names; `h.api.config.get` shows keys and header values as `***` |
+| secrets | API keys come from environment variables or `<config dir>/secrets.toml` (read by `h.api.secret`, blocked from `h.api.fs`). Subscription OAuth tokens live strictly on the Rust side in `<data dir>/auth/` (`0700`/`0600`), blocked from `h.api.fs` and never exposed to Lua or the model. Secrets are never written to run files or state, `harness_state_get` hides secret-looking names, and `h.api.config.get` shows inline keys and header values as `***` |
 | runaway Lua | a memory cap (`lua.memory_mb`, default 64) and a time slice (`lua.timeout_ms`, default 10 000 ms without yielding) |
 | the binary | pure safe Rust, `#![forbid(unsafe_code)]` |
 

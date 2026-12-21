@@ -51,7 +51,7 @@ h.api.log.debug("details for the log")
 Harness settings and facts about the running config. Settings are plain data: `providers`, `default_model`, `http` (guarded-HTTP policy: `timeout_secs`, `max_bytes`, `max_chars`, `allow_cidrs`), `lua` (`timeout_ms`, `memory_mb`), `record` (what the event file keeps: `deltas` (default true) records streamed text as `model.delta` events batched every `delta_ms` (250) or `delta_chars` (1000)), `cancel` (`grace_ms`, default 2000: how long a cancelled tool may finish cooperatively before it is dropped) and `ui` (frontend settings: `input_max_rows`, `tool_preview_lines`, `welcome`; mouse capture is the `--no-mouse` flag).
 
 - `h.api.config.set(tbl)`  
-  Merge settings. `providers = { name = { kind = "openai"|"anthropic"|"gemini", base_url?, api_key_env?, models?, default_model?, headers? } }`. Keys are never stored in config; use `api_key_env` (or the secrets file).  
+  Merge settings. `providers = { name = { kind = "openai"|"openai-responses"|"anthropic"|"gemini", base_url?, api_key_env?, auth?, unofficial?, models?, default_model?, max_tokens?, temperature?, context_window?, context_windows?, stream_usage?, headers? } }`. Keys are never stored in config; use `api_key_env` (or the secrets file), or `auth = "chatgpt"` / `"grok-oauth"` for Rust-managed subscription OAuth.  
   *Type:* `h.api.config.set: (settings: JsonTable) -> ()`  
   *Errors:* Raises on unknown keys and invalid values (`htttp = {}`, a negative timeout, a bad CIDR).
 - `h.api.config.get(path?)`  
@@ -72,7 +72,7 @@ Harness settings and facts about the running config. Settings are plain data: `p
   Directory of the config file (`require` searches `<dir>/lua/?.lua`).  
   *Type:* `h.api.config.dir: () -> string`
 - `h.api.config.data_dir()`  
-  The data directory (`runs/`, `state/`, `schedules.json`, `harness.jsonl`, `logs/`).  
+  The data directory (`runs/`, `state/`, `schedules.json`, `harness.jsonl`, `logs/`, `auth/`).  
   *Type:* `h.api.config.data_dir: () -> string`
 - `h.api.config.source()`  
   Config file path, or `"<defaults>"`.  
@@ -422,7 +422,7 @@ assert(#h.api.attach.list() == 0)
 
 ## h.api.fs
 
-Opt-in file access, off by default: every function raises until the config calls `h.api.fs.allow`. Paths are canonicalised (symlinks resolved) and must stay inside a root; relative paths are relative to the first root; `~` is $HOME. Nothing can be executed. The model gets no file access unless the config defines tools that use these functions.
+Opt-in file access, off by default: every function raises until the config calls `h.api.fs.allow`. Paths are canonicalised (symlinks resolved) and must stay inside a root; relative paths are relative to the first root; `~` is $HOME. `<data dir>/auth/` and `<config dir>/secrets.toml` are always blocked even inside an allowed root. Nothing can be executed. The model gets no file access unless the config defines tools that use these functions.
 
 - `h.api.fs.allow{roots, write?}`  
   Enable access to `roots` (existing directories). Writing needs `write = true`. Calling it again replaces the policy.  

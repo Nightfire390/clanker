@@ -622,7 +622,7 @@ newline-delimited JSON. A session by hand:
 ```
 $ clanker mcp-serve --config examples/mcp-server.lua
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"me","version":"1"}}}
-{"jsonrpc":"2.0","id":1,"result":{"capabilities":{"tools":{"listChanged":true}},"protocolVersion":"2025-06-18","serverInfo":{"name":"clanker","version":"0.12.1"}}}
+{"jsonrpc":"2.0","id":1,"result":{"capabilities":{"tools":{"listChanged":true}},"protocolVersion":"2025-06-18","serverInfo":{"name":"clanker","version":"1.0.0"}}}
 {"jsonrpc":"2.0","method":"notifications/initialized"}
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"slugify","arguments":{"title":"Hello, World!"}}}
 {"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"hello-world"}],"isError":false}}

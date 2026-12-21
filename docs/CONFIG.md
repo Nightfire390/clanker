@@ -14,10 +14,10 @@ checked by a test) and the complete manual, with a chapter per topic, is
 
 | What | Where |
 |---|---|
-| Config | `--config FILE`, else `~/.config/clanker/init.lua`, else the built-in defaults |
+| Config | `--config FILE`, else the platform config dir (`~/.config/clanker/init.lua` on Linux, `~/Library/Application Support/clanker/init.lua` on macOS, `%APPDATA%\clanker\config\init.lua` on Windows), else the built-in defaults |
 | Your modules | `require("x")` loads `<config dir>/lua/x.lua` (or `<config dir>/x.lua`); `clanker.*` modules are built in |
 | Secrets | environment variables, then `<config dir>/secrets.toml` (`NAME = "value"`) — read with `h.api.secret.get` |
-| Data | `--data-dir`, else `~/.local/share/clanker`: `runs/<id>/conversation.jsonl` + `meta.json` + `state/`, `state/` (default namespace; others in `state/<ns>/`), `schedules.json`, `harness.jsonl` (events that belong to no run). A v0.11 layout is migrated once on start |
+| Data | `--data-dir`, else the platform data dir (`~/.local/share/clanker` on Linux, `~/Library/Application Support/clanker` on macOS, `%APPDATA%\clanker\data` on Windows): `runs/<id>/conversation.jsonl` + `meta.json` + `state/`, `state/` (default namespace; others in `state/<ns>/`), `schedules.json`, `harness.jsonl`, `logs/harness.log`, and `auth/` (Rust-only OAuth credentials). A v0.11 layout is migrated once on start |
 
 Saving any file in the config directory hot-reloads: a fresh VM evaluates the
 new config, idle loops move to it, busy runs finish their turn on the old one.
@@ -124,7 +124,13 @@ h.api.config.set{
 ```
 
 Keys are never written in the config: give `api_key_env` (or put the key in
-`secrets.toml`). `h.api.model.request{...}` streams one response and returns
+`secrets.toml`). For OpenAI Responses endpoints (`kind = "openai-responses"`),
+you can also use Rust-managed subscription OAuth: `auth = "chatgpt"` (built in;
+sign in with `clanker auth login chatgpt`) or opt-in `auth = "grok-oauth"` with
+`unofficial = true` (`clanker auth login grok --unofficial`). Lua inspects
+non-secret sign-in metadata with `h.api.auth.status` / `h.api.auth.list`;
+tokens are never exposed to Lua or the model. `h.api.model.request{...}`
+streams one response and returns
 `{text, tool_calls, provider, model, usage, error?, interrupted?, cancelled?,
 stopped?}`; the loop decides what to do.
 
@@ -251,10 +257,11 @@ h.api.keymap.del("n", "Q")
 
 - **Modes**: `e` the standard editor (the default), and in Vim mode `n`
   normal, `i` insert, `v` visual, `c` the `:` command line; `t` the
-  transcript cursor and `T` transcript visual (both editors); `"*"` is all,
-  `"nv"` or `{"n", "v"}` several. Long names work too: `"standard"`,
-  `"normal"`, `"insert"`, `"visual"`, `"cmdline"`, `"transcript"`,
-  `"transcript_visual"`.
+  transcript cursor and `T` transcript visual (both editors); `p` every
+  focused custom pane and `"pane:<mode>"` one custom pane mode; `"*"` is all
+  except `pane:<mode>`, `"nv"` or `{"n", "v"}` several. Long names work too:
+  `"standard"`, `"normal"`, `"insert"`, `"visual"`, `"cmdline"`,
+  `"transcript"`, `"transcript_visual"`, `"pane"`.
 - **Keys** use Vim notation: `<C-x>`, `<A-x>` (`<M-x>`), `<S-Tab>`, `<CR>`,
   `<Esc>`, `<Space>`, `<BS>`, `<Del>`, `<Up>`, `<PageDown>`, `<F1>`-`<F24>`,
   `<lt>`, `<leader>`, plain characters, and sequences of them (`gt`,
@@ -500,7 +507,9 @@ Configs run in a Luau sandbox: `coroutine`, `table`, `string`, `utf8`, `bit32`,
 MCP servers the config author attaches. File access is **off** by default:
 `require` reads modules from the config directory, and `h.api.fs` works only
 after the config opts in with `h.api.fs.allow{ roots = {...}, write? }`
-(confined to those roots, symlinks resolved; nothing can be executed; see
+(confined to those roots, symlinks resolved; `<data dir>/auth/` and
+`<config dir>/secrets.toml` are always blocked even inside an allowed root;
+nothing can be executed; see
 [the security chapter](manual/16-files-http-security.md)). A memory cap
 (`lua.memory_mb`) and a time-slice limit (`lua.timeout_ms` without yielding)
 stop runaway scripts.

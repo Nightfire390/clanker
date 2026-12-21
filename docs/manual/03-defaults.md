@@ -68,18 +68,20 @@ registers anything twice.
 
 ### Providers and the starting model
 
-`openai`, `anthropic` and `gemini` (see [2. Providers](02-providers.md)):
+`openai`, `anthropic`, `gemini` and `chatgpt` (see [2. Providers](02-providers.md)):
 
-| provider | key | models | default model |
+| provider | auth / key | models | default model |
 |---|---|---|---|
 | `openai` | `OPENAI_API_KEY`; `OPENAI_BASE_URL` changes the endpoint | `gpt-4o-mini`, `gpt-4o`, `gpt-4.1`, `gpt-4.1-mini` | `MODEL`, else `OPENAI_MODEL`, else `gpt-4o-mini` |
 | `anthropic` | `ANTHROPIC_API_KEY` | `claude-sonnet-4-5`, `claude-opus-4-1`, `claude-3-5-haiku-latest` (`max_tokens = 4096`) | `claude-sonnet-4-5` |
 | `gemini` | `GEMINI_API_KEY` | `gemini-2.5-flash`, `gemini-2.5-pro` | `gemini-2.5-flash` |
+| `chatgpt` | `clanker auth login chatgpt` (`kind = "openai-responses"`, `auth = "chatgpt"`) | `gpt-5.4`, `gpt-5.4-mini`, `gpt-5.3-codex` | `gpt-5.4` |
 
 The starting model is, in order: `-p/--provider` and `-m/--model` on the
 command line, your last `/model` choice (state key `clanker.model`), the
 conversation's own model, then the default provider, which is the first of
-openai, anthropic, gemini whose key is set (else `openai`).
+`openai`, `anthropic`, `gemini` whose key is set, else `chatgpt` if signed in
+via OAuth, else `openai`.
 
 ### Tools and handlers
 

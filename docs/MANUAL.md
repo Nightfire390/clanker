@@ -1,7 +1,7 @@
 # Clanker manual
 
 Everything you need to use Clanker and to write your own config or agent,
-for Clanker 0.12. Each chapter stands on its own; code blocks marked
+for Clanker 1.0. Each chapter stands on its own; code blocks marked
 `-- tested` are run by the test suite, so they work as written.
 
 - **New here?** Read 1–4, then the [tutorial](manual/14-tutorial-agent.md).
@@ -18,7 +18,7 @@ for Clanker 0.12. Each chapter stands on its own; code blocks marked
 1. **[Getting started](manual/01-getting-started.md)**  
    [Install](manual/01-getting-started.md#install) · [First run](manual/01-getting-started.md#first-run) · [Where things live](manual/01-getting-started.md#where-things-live) · [Your own config](manual/01-getting-started.md#your-own-config) · [Hot reload and checking a config](manual/01-getting-started.md#hot-reload-and-checking-a-config) · [Upgrading](manual/01-getting-started.md#upgrading)
 2. **[Providers, keys and models](manual/02-providers.md)**  
-   [Provider kinds and their status](manual/02-providers.md#provider-kinds-and-their-status) · [Every provider field](manual/02-providers.md#every-provider-field) · [Keys and secrets](manual/02-providers.md#keys-and-secrets) · [Choosing a model](manual/02-providers.md#choosing-a-model) · [Context windows](manual/02-providers.md#context-windows) · [Calling a model yourself](manual/02-providers.md#calling-a-model-yourself) · [Recipes](manual/02-providers.md#recipes)
+   [Provider kinds and their status](manual/02-providers.md#provider-kinds-and-their-status) · [Every provider field](manual/02-providers.md#every-provider-field) · [Keys and secrets](manual/02-providers.md#keys-and-secrets) · [Choosing a model](manual/02-providers.md#choosing-a-model) · [Context windows](manual/02-providers.md#context-windows) · [Calling a model yourself](manual/02-providers.md#calling-a-model-yourself) · [Recipes](manual/02-providers.md#recipes) · [Subscription OAuth](manual/02-providers.md#subscription-oauth-openai-responses)
 3. **[The defaults (`clanker.defaults`)](manual/03-defaults.md)**  
    [`setup` options](manual/03-defaults.md#setup-options) · [What `setup()` installs](manual/03-defaults.md#what-setup-installs) · [The module's functions](manual/03-defaults.md#the-modules-functions) · [Overriding pieces](manual/03-defaults.md#overriding-pieces)
 4. **[Using the TUI](manual/04-tui.md)**  
@@ -46,7 +46,7 @@ for Clanker 0.12. Each chapter stands on its own; code blocks marked
 15. **[Attachments and context](manual/15-attachments-and-context.md)**  
    [Attachments](manual/15-attachments-and-context.md#attachments) · [Context assembly](manual/15-attachments-and-context.md#context-assembly) · [Context trimming](manual/15-attachments-and-context.md#context-trimming)
 16. **[Files, HTTP and the security model](manual/16-files-http-security.md)**  
-   [The security model](manual/16-files-http-security.md#the-security-model) · [File access opt-in](manual/16-files-http-security.md#file-access-opt-in) · [The HTTP guard](manual/16-files-http-security.md#the-http-guard) · [Secrets](manual/16-files-http-security.md#secrets)
+   [The security model](manual/16-files-http-security.md#the-security-model) · [File access opt-in](manual/16-files-http-security.md#file-access-opt-in) · [The HTTP guard](manual/16-files-http-security.md#the-http-guard) · [Secrets](manual/16-files-http-security.md#secrets) · [OAuth token isolation](manual/16-files-http-security.md#oauth-token-isolation)
 17. **[MCP: client and server](manual/17-mcp.md)**  
    [Using MCP servers (client)](manual/17-mcp.md#using-mcp-servers-client) · [The reference server](manual/17-mcp.md#the-reference-server) · [Serving tools (server): `clanker mcp-serve`](manual/17-mcp.md#serving-tools-server-clanker-mcp-serve) · [Supported and unsupported](manual/17-mcp.md#supported-and-unsupported) · [Troubleshooting MCP](manual/17-mcp.md#troubleshooting-mcp)
 18. **[Events, replay, storage and the command line](manual/18-cli.md)**  

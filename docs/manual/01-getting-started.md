@@ -23,12 +23,15 @@ Two promises hold for every config:
 
 ## Install
 
-Build from source with a stable Rust toolchain (`rustup update stable`) and a
+Download a pre-built release archive for Linux x86-64, macOS (Apple silicon
+or Intel), or Windows x86-64 from GitHub Releases and verify its checksum in
+`SHA256SUMS` — or build from source with a stable Rust toolchain
+(`rustup update stable`) and a
 C++ toolchain for the vendored Luau build: GCC or Clang on Linux, Xcode Command
 Line Tools on macOS, or Visual Studio C++ Build Tools on Windows.
 
 ```
-cargo build --release
+cargo build --locked --release
 cp target/release/clanker target/release/clanker-ref-mcp ~/.local/bin/
 ```
 
@@ -48,8 +51,10 @@ clanker
 ```
 
 With no config file Clanker runs the built-in config, which picks the first
-provider whose key is set (OpenAI, then Anthropic, then Gemini). Type a
-message and press **Enter**. Useful first keys:
+provider whose key is set (OpenAI, then Anthropic, then Gemini), or
+`chatgpt` if you signed in with `clanker auth login chatgpt` (see
+[Subscription OAuth](02-providers.md#subscription-oauth-openai-responses)).
+Type a message and press **Enter**. Useful first keys:
 
 | key | what it does |
 |---|---|
@@ -82,10 +87,10 @@ available.
 
 | what | where |
 |---|---|
-| config file | `--config FILE`, else `~/.config/clanker/init.lua` (the platform config dir; on macOS `~/Library/Application Support/clanker/init.lua`), else the built-in defaults |
+| config file | `--config FILE`, else the platform config dir (`~/.config/clanker/init.lua` on Linux, `~/Library/Application Support/clanker/init.lua` on macOS, `%APPDATA%\clanker\config\init.lua` on Windows), else the built-in defaults |
 | your Lua modules | `require("name")` loads `<config dir>/lua/name.lua` or `<config dir>/name.lua` (`.luau` works too; `a.b` means `a/b.lua`). Modules must stay inside the config dir. `clanker.*` modules are built in |
 | secrets | environment variables first, then `<config dir>/secrets.toml` with flat `NAME = "value"` lines |
-| data | `--data-dir DIR`, else `~/.local/share/clanker` (the platform data dir) |
+| data | `--data-dir DIR`, else the platform data dir (`~/.local/share/clanker` on Linux, `~/Library/Application Support/clanker` on macOS, `%APPDATA%\clanker\data` on Windows) |
 
 The data directory holds:
 
@@ -100,6 +105,8 @@ state/model/<key>.json         the model's own notes (harness_state_set)
 schedules.json                 every durable schedule, in one file
 harness.jsonl                  harness-level events (schedules that belong to no run)
 logs/harness.log               the harness log (h.api.log, MCP server stderr)
+auth/<provider>.json           OAuth credentials (0700 dir, 0600 files; Rust-only)
+auth/host_id                   persistent urn:uuid host ID for ChatGPT OAuth (0600)
 ```
 
 All of these are plain files you can read, back up or delete. The file

@@ -99,8 +99,9 @@ are kept for inspection but skipped by the transcript and the messages.
 
 ## Storage
 
-The data directory (`--data-dir`, else `~/.local/share/clanker`, the
-platform's data directory elsewhere):
+The data directory (`--data-dir`, else `~/.local/share/clanker` on Linux,
+`~/Library/Application Support/clanker` on macOS, or
+`%APPDATA%\clanker\data` on Windows):
 
 ```text
 runs/<id>/conversation.jsonl   the event log (append-only)
@@ -163,7 +164,7 @@ clanker [OPTIONS] [COMMAND]
 
 | flag | meaning |
 |---|---|
-| `-c, --config <FILE>` | the config (default `~/.config/clanker/init.lua`, else the built-in defaults) |
+| `-c, --config <FILE>` | the config (default `~/.config/clanker/init.lua` on Linux, `~/Library/Application Support/clanker/init.lua` on macOS, `%APPDATA%\clanker\config\init.lua` on Windows; else the built-in defaults) |
 | `--data-dir <DIR>` | the data directory |
 | `--init` | write the default `init.lua` to the config path and exit |
 | `--print-defaults[=module]` | print the built-in `init.lua`, or the `clanker.defaults` module, and exit |

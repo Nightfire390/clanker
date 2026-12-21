@@ -20,6 +20,14 @@ not set in the environment Clanker runs in, or not in `secrets.toml` next
 to the config. `h.api.model.list()` shows `has_key` per provider. Keys are
 looked up by the provider's `api_key_env`.
 
+**OAuth sign-in errors (`chatgpt` or `grok`).** Run `clanker auth status`
+to verify sign-in state and expiry without printing tokens. For `chatgpt`
+over SSH, run `clanker auth login chatgpt --port 1455` with
+`ssh -L 1455:127.0.0.1:1455 ...`. For `grok`, both
+`clanker auth login grok --unofficial` and `unofficial = true` in the Lua
+provider table are required. `base_url` overrides are rejected for OAuth
+providers because requests are host-pinned.
+
 **"unknown model" or the wrong model answers.** `/model` (F2) lists what
 the config knows; a bare model name resolves to the first provider that
 lists it. `-m provider/model` picks one at start. A run remembers the model
@@ -116,8 +124,10 @@ loop.
   not restart crashed servers by itself.
 - **Token counts are estimates** (characters / 4) except the `usage`
   providers report.
-- **Provider support**: OpenAI-compatible chat completions, Anthropic
-  Messages and Gemini; features beyond streaming text and tool calls
+- **Provider support**: OpenAI-compatible chat completions, OpenAI
+  Responses API (`openai-responses`, including official ChatGPT OAuth and
+  opt-in Grok OAuth), Anthropic Messages and Gemini; features beyond
+  streaming text and tool calls
   (structured output, audio, provider-side tools) are not exposed.
 - **One process owns a data directory**: two Clanker processes on the same
   data directory may both fire a schedule.
@@ -156,6 +166,12 @@ New in 0.12 (no action needed): `record` settings, `cancel.grace_ms` and
 0.12.1 is a documentation and polish release: this manual, the generated
 Luau type definitions ([20](20-editor-and-reference.md)), `run:set_meta{...}`
 with a table, and `orphan` on schedule tables.
+
+1.0.0 adds the OpenAI Responses API provider (`openai-responses`),
+Rust-only subscription OAuth (`clanker auth login|status|logout`,
+`h.api.auth.status`/`list`, built-in `chatgpt` provider, opt-in `grok-oauth`
+with `--unofficial` / `unofficial = true`), and hard `h.api.fs` isolation
+for `<data dir>/auth/` and `<config dir>/secrets.toml`.
 
 ## Upgrading from older versions
 

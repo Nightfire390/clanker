@@ -1,6 +1,6 @@
 # Clanker
 
-Clanker is a bring-your-own-key terminal chat app and agent harness. Its Rust core runs a sandboxed Luau VM, streams from OpenAI-compatible, Anthropic, and Gemini providers, and supports MCP as both a client and a server. The built-in Lua config is a complete chat app. You can change or replace its chat loop, prompts, tools, commands, keys, and layout.
+Clanker is a bring-your-own-key terminal chat app and agent harness. Its Rust core runs a sandboxed Luau VM, streams from OpenAI-compatible, OpenAI Responses, Anthropic, and Gemini providers (with API keys or Rust-managed subscription OAuth), and supports MCP as both a client and a server. The built-in Lua config is a complete chat app. You can change or replace its chat loop, prompts, tools, commands, keys, and layout.
 
 ![Clanker terminal chat](docs/screen-chat.png)
 
@@ -35,6 +35,8 @@ clanker --headless --json                         # read stdin; print events as 
 clanker --list-runs                               # list saved conversations
 clanker replay last                              # read the last transcript without re-execution
 clanker --init                                    # write an editable config in the platform config directory
+clanker auth login chatgpt                         # sign in with a ChatGPT subscription (OAuth)
+clanker auth status                                # check OAuth sign-in status (never prints tokens)
 clanker mcp-serve --config examples/mcp-server.lua # expose Lua tools over MCP stdio
 ```
 
@@ -46,7 +48,7 @@ clanker mcp-serve --config examples/mcp-server.lua # expose Lua tools over MCP s
 
 - **No shell or dynamic code execution.** There is no `io`, `os.execute`, or dynamic `load`. Clanker only spawns the MCP servers named by the config author. The model can call only the tools the config exposes.
 - **Files are opt-in.** Configs can allow specific directories. Access is read-only unless the config enables writes, and paths are checked after resolving symlinks. No shipped tool reads or writes files.
-- **Network and keys.** Lua's HTTP client limits requests to public addresses and applies size and time caps. Keep keys in the environment or `secrets.toml`, not in the Lua config. No shipped tool can read them.
+- **Network, keys, and OAuth.** Lua's HTTP client limits requests to public addresses and applies size and time caps. Keep API keys in the environment or `secrets.toml`, not in the Lua config; subscription OAuth tokens live strictly on the Rust side under `<data-dir>/auth/` (`0700`/`0600`) and are never exposed to Lua or the model. Both `<data-dir>/auth/` and `secrets.toml` are hard-blocked from `h.api.fs`.
 
 See [files, HTTP, and the security model](docs/manual/16-files-http-security.md) for details.
 

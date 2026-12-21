@@ -157,7 +157,7 @@ declare h: {
     config: {
       --- CLI arguments passed to the config: `{ provider?, model?, resume?, no_tools, exec }` (`-p`, `-m`, `-r`, `--no-tools`; `exec` is true when `-x` prompts were given).
       cli: () -> CliArgs,
-      --- The data directory (`runs/`, `state/`, `schedules.json`, `harness.jsonl`, `logs/`).
+      --- The data directory (`runs/`, `state/`, `schedules.json`, `harness.jsonl`, `logs/`, `auth/`).
       data_dir: () -> string,
       --- Directory of the config file (`require` searches `<dir>/lua/?.lua`).
       dir: () -> string,
@@ -171,7 +171,7 @@ declare h: {
       reload_diff: () -> ReloadDiff?,
       --- True while a hot reload is evaluating the new config.
       reloading: () -> boolean,
-      --- Merge settings. `providers = { name = { kind = "openai"|"anthropic"|"gemini", base_url?, api_key_env?, models?, default_model?, headers? } }`. Keys are never stored in config; use `api_key_env` (or the secrets file).
+      --- Merge settings. `providers = { name = { kind = "openai"|"openai-responses"|"anthropic"|"gemini", base_url?, api_key_env?, auth?, unofficial?, models?, default_model?, max_tokens?, temperature?, context_window?, context_windows?, stream_usage?, headers? } }`. Keys are never stored in config; use `api_key_env` (or the secrets file), or `auth = "chatgpt"` / `"grok-oauth"` for Rust-managed subscription OAuth.
       set: (settings: JsonTable) -> (),
       --- Config file path, or `"<defaults>"`.
       source: () -> string,
