@@ -141,8 +141,7 @@ pub const CHATGPT_SCOPES: &str =
 pub const CHATGPT_REQUIRED_SCOPE: &str = "chatgpt.tokens.use.direct";
 
 pub const GROK_CLI_CLIENT_ID: &str = "b1a00492-073a-47ea-816f-4c329264a828";
-pub const GROK_SCOPES: &str =
-    "openid profile email offline_access grok-cli:access api:access conversations:read conversations:write";
+pub const GROK_SCOPES: &str = "openid profile email offline_access grok-cli:access api:access conversations:read conversations:write";
 
 /// Endpoint configuration for OAuth flows.
 /// In production, `allow_unpinned` is always `false` and all URLs are pinned
@@ -400,7 +399,11 @@ fn load_credentials(data_dir: &Path, provider: OAuthProvider) -> Result<Option<S
     Ok(Some(creds))
 }
 
-fn save_credentials(data_dir: &Path, provider: OAuthProvider, creds: &StoredCredentials) -> Result<()> {
+fn save_credentials(
+    data_dir: &Path,
+    provider: OAuthProvider,
+    creds: &StoredCredentials,
+) -> Result<()> {
     creds.register_redactions();
     ensure_auth_dir(data_dir)?;
     let path = credentials_path(data_dir, provider);
@@ -445,7 +448,22 @@ fn random_uuid_v4() -> Result<String> {
     b[8] = (b[8] & 0x3f) | 0x80; // variant 1
     Ok(format!(
         "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
-        b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]
+        b[0],
+        b[1],
+        b[2],
+        b[3],
+        b[4],
+        b[5],
+        b[6],
+        b[7],
+        b[8],
+        b[9],
+        b[10],
+        b[11],
+        b[12],
+        b[13],
+        b[14],
+        b[15]
     ))
 }
 
@@ -583,7 +601,10 @@ pub fn verify_id_token(
         }
     }
     if !verified {
-        bail!("ID token signature verification failed (alg={})", header.alg);
+        bail!(
+            "ID token signature verification failed (alg={})",
+            header.alg
+        );
     }
 
     // Validate claims
@@ -895,10 +916,7 @@ impl AuthManager {
 
     /// Return non-secret status metadata for all known OAuth providers.
     pub fn status_all(&self) -> Vec<AuthStatus> {
-        OAuthProvider::ALL
-            .iter()
-            .map(|&p| self.status(p))
-            .collect()
+        OAuthProvider::ALL.iter().map(|&p| self.status(p)).collect()
     }
 
     /// Return a valid bearer access token for `provider`, automatically
@@ -926,7 +944,10 @@ impl AuthManager {
 
         // Re-read after acquiring lock: another task may have just refreshed.
         let latest = load_credentials(&self.data_dir, provider)?.ok_or_else(|| {
-            anyhow!("credentials for '{}' were removed during refresh", provider.id())
+            anyhow!(
+                "credentials for '{}' were removed during refresh",
+                provider.id()
+            )
         })?;
         if latest.expires_at > now_unix() + 60 {
             return Ok(Secret::new(latest.access_token.clone()));
@@ -970,7 +991,12 @@ impl AuthManager {
             .form(&form)
             .send()
             .await
-            .map_err(|e| anyhow!("token refresh request failed: {}", redact_secrets(&e.to_string())))?;
+            .map_err(|e| {
+                anyhow!(
+                    "token refresh request failed: {}",
+                    redact_secrets(&e.to_string())
+                )
+            })?;
 
         let status = resp.status();
         let body = resp.text().await.unwrap_or_default();
@@ -983,8 +1009,12 @@ impl AuthManager {
             );
         }
 
-        let tok: TokenResponse = serde_json::from_str(&body)
-            .map_err(|e| anyhow!("invalid refresh response JSON: {}", redact_secrets(&e.to_string())))?;
+        let tok: TokenResponse = serde_json::from_str(&body).map_err(|e| {
+            anyhow!(
+                "invalid refresh response JSON: {}",
+                redact_secrets(&e.to_string())
+            )
+        })?;
 
         let granted_scopes = tok
             .scope
@@ -1045,7 +1075,9 @@ impl AuthManager {
         self.endpoints
             .verify_auth_url(OAuthProvider::Chatgpt, &self.endpoints.chatgpt_authorize)?;
         let host_id = load_or_create_host_id(&self.data_dir)?;
-        let existing = load_credentials(&self.data_dir, OAuthProvider::Chatgpt).ok().flatten();
+        let existing = load_credentials(&self.data_dir, OAuthProvider::Chatgpt)
+            .ok()
+            .flatten();
         let saved_client_id = existing
             .as_ref()
             .map(|c| c.client_id.clone())
@@ -1116,13 +1148,11 @@ impl AuthManager {
             .ok_or_else(|| anyhow!("OAuth callback missing authorization code"))?;
 
         let issued_client_id = if pending.is_new_registration {
-            let id = cb
-                .client_id
+            cb.client_id
                 .filter(|id| !id.is_empty() && id != CHATGPT_DYNAMIC_CLIENT_ID)
                 .ok_or_else(|| {
                     anyhow!("new registration callback did not return an issued client_id")
-                })?;
-            id
+                })?
         } else {
             let expected = pending
                 .expected_client_id
@@ -1164,8 +1194,12 @@ impl AuthManager {
             );
         }
 
-        let tok: TokenResponse = serde_json::from_str(&body)
-            .map_err(|e| anyhow!("invalid token response JSON: {}", redact_secrets(&e.to_string())))?;
+        let tok: TokenResponse = serde_json::from_str(&body).map_err(|e| {
+            anyhow!(
+                "invalid token response JSON: {}",
+                redact_secrets(&e.to_string())
+            )
+        })?;
 
         let scopes: Vec<String> = tok
             .scope
@@ -1197,7 +1231,9 @@ impl AuthManager {
 
         if let Some(prev_sub) = &pending.expected_subject {
             if prev_sub != &identity.sub {
-                bail!("reauthorized account identity does not match existing registration; run 'clanker auth logout chatgpt' first to switch accounts");
+                bail!(
+                    "reauthorized account identity does not match existing registration; run 'clanker auth logout chatgpt' first to switch accounts"
+                );
             }
         }
 
@@ -1225,7 +1261,10 @@ impl AuthManager {
         let mut jwks_url = self.endpoints.chatgpt_jwks_fallback.clone();
         if self
             .endpoints
-            .verify_auth_url(OAuthProvider::Chatgpt, &self.endpoints.chatgpt_openid_config)
+            .verify_auth_url(
+                OAuthProvider::Chatgpt,
+                &self.endpoints.chatgpt_openid_config,
+            )
             .is_ok()
         {
             if let Ok(r) = self
@@ -1291,13 +1330,15 @@ Re-run with: clanker auth login grok --unofficial"
             .client
             .post(&self.endpoints.grok_device)
             .header("Accept", "application/json")
-            .form(&[
-                ("client_id", GROK_CLI_CLIENT_ID),
-                ("scope", GROK_SCOPES),
-            ])
+            .form(&[("client_id", GROK_CLI_CLIENT_ID), ("scope", GROK_SCOPES)])
             .send()
             .await
-            .map_err(|e| anyhow!("device authorization failed: {}", redact_secrets(&e.to_string())))?;
+            .map_err(|e| {
+                anyhow!(
+                    "device authorization failed: {}",
+                    redact_secrets(&e.to_string())
+                )
+            })?;
 
         let status = resp.status();
         let body = resp.text().await.unwrap_or_default();
@@ -1308,8 +1349,8 @@ Re-run with: clanker auth login grok --unofficial"
                 redact_secrets(&extract_oauth_error(&body))
             );
         }
-        let dev: DeviceCodeResponse = serde_json::from_str(&body)
-            .context("parsing Grok device authorization response")?;
+        let dev: DeviceCodeResponse =
+            serde_json::from_str(&body).context("parsing Grok device authorization response")?;
 
         println!("[UNOFFICIAL / EXPERIMENTAL] xAI Grok Subscription OAuth");
         println!("Open this URL in your browser and enter the code:");
@@ -1321,7 +1362,10 @@ Re-run with: clanker auth login grok --unofficial"
         }
         println!("  Code: {}", dev.user_code);
         println!();
-        println!("Waiting for authorization (expires in {}s)...", dev.expires_in);
+        println!(
+            "Waiting for authorization (expires in {}s)...",
+            dev.expires_in
+        );
 
         let deadline = tokio::time::Instant::now()
             + Duration::from_millis(dev.expires_in.saturating_mul(sec_to_ms).max(100));
@@ -1331,7 +1375,10 @@ Re-run with: clanker auth login grok --unofficial"
             if tokio::time::Instant::now() >= deadline {
                 bail!("Grok device code expired before authorization completed");
             }
-            tokio::time::sleep(Duration::from_millis(interval_secs.saturating_mul(sec_to_ms))).await;
+            tokio::time::sleep(Duration::from_millis(
+                interval_secs.saturating_mul(sec_to_ms),
+            ))
+            .await;
 
             let poll = self
                 .client
@@ -1344,13 +1391,18 @@ Re-run with: clanker auth login grok --unofficial"
                 ])
                 .send()
                 .await
-                .map_err(|e| anyhow!("device token poll failed: {}", redact_secrets(&e.to_string())))?;
+                .map_err(|e| {
+                    anyhow!(
+                        "device token poll failed: {}",
+                        redact_secrets(&e.to_string())
+                    )
+                })?;
 
             let st = poll.status();
             let text = poll.text().await.unwrap_or_default();
             if st.is_success() {
-                let tok: TokenResponse = serde_json::from_str(&text)
-                    .context("parsing Grok token response")?;
+                let tok: TokenResponse =
+                    serde_json::from_str(&text).context("parsing Grok token response")?;
                 let (sub, email) = tok
                     .id_token
                     .as_deref()
@@ -1445,8 +1497,7 @@ Re-run with: clanker auth login grok --unofficial"
 
         let path = credentials_path(&self.data_dir, provider);
         if path.exists() {
-            std::fs::remove_file(&path)
-                .with_context(|| format!("removing {}", path.display()))?;
+            std::fs::remove_file(&path).with_context(|| format!("removing {}", path.display()))?;
         }
         Ok((true, revoked))
     }
@@ -1532,7 +1583,11 @@ pub async fn run_cli_login(
     let exp = st
         .expires_at
         .and_then(|ts| chrono::DateTime::from_timestamp(ts, 0))
-        .map(|d| d.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M %Z").to_string())
+        .map(|d| {
+            d.with_timezone(&chrono::Local)
+                .format("%Y-%m-%d %H:%M %Z")
+                .to_string()
+        })
         .unwrap_or_else(|| "unknown".into());
     println!(
         "Signed in to {}{}: {who} (access token expires {exp})",
@@ -1558,7 +1613,11 @@ pub fn run_cli_status(data_dir: &Path, provider: Option<&str>) -> Result<()> {
         let exp = st
             .expires_at
             .and_then(|ts| chrono::DateTime::from_timestamp(ts, 0))
-            .map(|d| d.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M %Z").to_string())
+            .map(|d| {
+                d.with_timezone(&chrono::Local)
+                    .format("%Y-%m-%d %H:%M %Z")
+                    .to_string()
+            })
             .unwrap_or_else(|| "unknown".into());
         let refresh = if st.has_refresh_token { "yes" } else { "no" };
         println!(
@@ -1648,11 +1707,42 @@ mod tests {
 
     #[test]
     fn host_pinning_rejects_non_https_and_wrong_hosts() {
-        assert!(verify_pinned_url("https://api.openai.com/v1/responses", "api.openai.com", false).is_ok());
-        assert!(verify_pinned_url("https://cli-chat-proxy.grok.com/v1/responses", "cli-chat-proxy.grok.com", false).is_ok());
-        assert!(verify_pinned_url("http://api.openai.com/v1/responses", "api.openai.com", false).is_err());
-        assert!(verify_pinned_url("https://evil.example/v1/responses", "api.openai.com", false).is_err());
-        assert!(verify_pinned_url("https://api.openai.com.evil.example/v1", "api.openai.com", false).is_err());
+        assert!(
+            verify_pinned_url(
+                "https://api.openai.com/v1/responses",
+                "api.openai.com",
+                false
+            )
+            .is_ok()
+        );
+        assert!(
+            verify_pinned_url(
+                "https://cli-chat-proxy.grok.com/v1/responses",
+                "cli-chat-proxy.grok.com",
+                false
+            )
+            .is_ok()
+        );
+        assert!(
+            verify_pinned_url(
+                "http://api.openai.com/v1/responses",
+                "api.openai.com",
+                false
+            )
+            .is_err()
+        );
+        assert!(
+            verify_pinned_url("https://evil.example/v1/responses", "api.openai.com", false)
+                .is_err()
+        );
+        assert!(
+            verify_pinned_url(
+                "https://api.openai.com.evil.example/v1",
+                "api.openai.com",
+                false
+            )
+            .is_err()
+        );
     }
 
     #[tokio::test]
@@ -1661,7 +1751,8 @@ mod tests {
         let rng = SystemRandom::new();
         let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng).unwrap();
         let kp = Arc::new(
-            EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, pkcs8.as_ref(), &rng).unwrap(),
+            EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, pkcs8.as_ref(), &rng)
+                .unwrap(),
         );
         let jwks_json = jwk_from_p256(&kp, "k1");
 
@@ -1682,7 +1773,9 @@ mod tests {
         );
         let server = tokio::spawn(async move {
             loop {
-                let Ok((mut s, _)) = listener.accept().await else { break };
+                let Ok((mut s, _)) = listener.accept().await else {
+                    break;
+                };
                 let (kp, ns, rc, rev, base, jwks) = (
                     kp2.clone(),
                     ns2.clone(),
@@ -1715,7 +1808,9 @@ mod tests {
                             url::form_urlencoded::parse(body.as_bytes())
                                 .into_owned()
                                 .collect();
-                        if params.get("grant_type").map(String::as_str) == Some("authorization_code") {
+                        if params.get("grant_type").map(String::as_str)
+                            == Some("authorization_code")
+                        {
                             let nonce = ns.lock().unwrap().clone();
                             let claims = serde_json::json!({
                                 "iss": base,
@@ -1774,7 +1869,8 @@ mod tests {
             }
         });
 
-        let mgr = AuthManager::with_endpoints(data.clone(), OAuthEndpoints::for_test(&mock_base)).unwrap();
+        let mgr = AuthManager::with_endpoints(data.clone(), OAuthEndpoints::for_test(&mock_base))
+            .unwrap();
         let cb_listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         let cb_port = cb_listener.local_addr().unwrap().port();
         let (auth_url, pending) = mgr.begin_chatgpt_login(cb_port).unwrap();
@@ -1787,7 +1883,10 @@ mod tests {
         // Simulate browser: hit /favicon.ico first (must be ignored), then /auth/callback
         let browser = tokio::spawn(async move {
             let client = reqwest::Client::new();
-            let _ = client.get(format!("http://127.0.0.1:{cb_port}/favicon.ico")).send().await;
+            let _ = client
+                .get(format!("http://127.0.0.1:{cb_port}/favicon.ico"))
+                .send()
+                .await;
             let r = client
                 .get(format!(
                     "http://127.0.0.1:{cb_port}/auth/callback?code=code123&state={state}&client_id=oaiapp_test123"
@@ -1813,7 +1912,11 @@ mod tests {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let dir_mode = std::fs::metadata(auth_dir(&data)).unwrap().permissions().mode() & 0o777;
+            let dir_mode = std::fs::metadata(auth_dir(&data))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777;
             let file_mode = std::fs::metadata(credentials_path(&data, OAuthProvider::Chatgpt))
                 .unwrap()
                 .permissions()
@@ -1824,7 +1927,8 @@ mod tests {
         }
 
         // Verify redaction of access & refresh tokens
-        let leaked = "err: chatgpt-access-token-initial-9999 and chatgpt-refresh-token-initial-8888";
+        let leaked =
+            "err: chatgpt-access-token-initial-9999 and chatgpt-refresh-token-initial-8888";
         let scrubbed = redact_secrets(leaked);
         assert!(!scrubbed.contains("chatgpt-access-token-initial-9999"));
         assert!(!scrubbed.contains("chatgpt-refresh-token-initial-8888"));
@@ -1835,7 +1939,9 @@ mod tests {
         assert!(!reauth_url.contains("agent_name_hint"));
 
         // Force expiry and test concurrent serialized refresh
-        let mut c = load_credentials(&data, OAuthProvider::Chatgpt).unwrap().unwrap();
+        let mut c = load_credentials(&data, OAuthProvider::Chatgpt)
+            .unwrap()
+            .unwrap();
         c.expires_at = now_unix() - 10;
         save_credentials(&data, OAuthProvider::Chatgpt, &c).unwrap();
 
@@ -1845,11 +1951,17 @@ mod tests {
             mgr.access_token(OAuthProvider::Chatgpt),
             mgr.access_token(OAuthProvider::Chatgpt),
         );
-        assert_eq!(refresh_count.load(Ordering::SeqCst), 1, "concurrent refreshes must serialize");
+        assert_eq!(
+            refresh_count.load(Ordering::SeqCst),
+            1,
+            "concurrent refreshes must serialize"
+        );
         for t in [t1, t2, t3, t4] {
             assert_eq!(t.unwrap().expose(), "chatgpt-access-refreshed-1-7777");
         }
-        let persisted = load_credentials(&data, OAuthProvider::Chatgpt).unwrap().unwrap();
+        let persisted = load_credentials(&data, OAuthProvider::Chatgpt)
+            .unwrap()
+            .unwrap();
         assert_eq!(
             persisted.refresh_token.as_deref(),
             Some("chatgpt-refresh-rotated-1-6666")
@@ -1878,7 +1990,9 @@ mod tests {
         // Mock server that returns token WITHOUT chatgpt.tokens.use.direct scope
         let server = tokio::spawn(async move {
             loop {
-                let Ok((mut s, _)) = listener.accept().await else { break };
+                let Ok((mut s, _)) = listener.accept().await else {
+                    break;
+                };
                 tokio::spawn(async move {
                     let mut buf = vec![0u8; 4096];
                     let _ = s.read(&mut buf).await;
@@ -1898,7 +2012,8 @@ mod tests {
             }
         });
 
-        let mgr = AuthManager::with_endpoints(data.clone(), OAuthEndpoints::for_test(&mock_base)).unwrap();
+        let mgr = AuthManager::with_endpoints(data.clone(), OAuthEndpoints::for_test(&mock_base))
+            .unwrap();
 
         // 1. State mismatch
         let cb1 = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
@@ -1949,7 +2064,9 @@ mod tests {
         let polls2 = polls.clone();
         let server = tokio::spawn(async move {
             loop {
-                let Ok((mut s, _)) = listener.accept().await else { break };
+                let Ok((mut s, _)) = listener.accept().await else {
+                    break;
+                };
                 let polls = polls2.clone();
                 tokio::spawn(async move {
                     let mut buf = vec![0u8; 4096];
@@ -1974,7 +2091,10 @@ mod tests {
                     } else if path == "/oauth2/token" && body.contains("device_code") {
                         let c = polls.fetch_add(1, Ordering::SeqCst);
                         match c {
-                            0 => ("400 Bad Request", r#"{"error":"authorization_pending"}"#.into()),
+                            0 => (
+                                "400 Bad Request",
+                                r#"{"error":"authorization_pending"}"#.into(),
+                            ),
                             1 => ("400 Bad Request", r#"{"error":"slow_down"}"#.into()),
                             _ => (
                                 "200 OK",
@@ -2012,7 +2132,8 @@ mod tests {
             }
         });
 
-        let mgr = AuthManager::with_endpoints(data.clone(), OAuthEndpoints::for_test(&mock_base)).unwrap();
+        let mgr = AuthManager::with_endpoints(data.clone(), OAuthEndpoints::for_test(&mock_base))
+            .unwrap();
 
         // Must fail without --unofficial
         let err = mgr.login_grok_with_poll_scale(false, 5).await.unwrap_err();
@@ -2026,7 +2147,9 @@ mod tests {
         assert_eq!(polls.load(Ordering::SeqCst), 3);
 
         // Refresh works
-        let mut c = load_credentials(&data, OAuthProvider::Grok).unwrap().unwrap();
+        let mut c = load_credentials(&data, OAuthProvider::Grok)
+            .unwrap()
+            .unwrap();
         c.expires_at = now_unix() - 5;
         save_credentials(&data, OAuthProvider::Grok, &c).unwrap();
         let fresh = mgr.access_token(OAuthProvider::Grok).await.unwrap();

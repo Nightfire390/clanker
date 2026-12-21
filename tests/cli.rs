@@ -301,7 +301,10 @@ fn auth_cli_status_logout_and_grok_unofficial_gate() {
     assert!(st.status.success());
     let stdout = String::from_utf8_lossy(&st.stdout);
     assert!(stdout.contains("chatgpt: not signed in"), "{stdout}");
-    assert!(stdout.contains("grok [unofficial]: not signed in"), "{stdout}");
+    assert!(
+        stdout.contains("grok [unofficial]: not signed in"),
+        "{stdout}"
+    );
 
     // grok login without --unofficial must fail with clear opt-in message
     let grok = Command::new(env!("CARGO_BIN_EXE_clanker"))

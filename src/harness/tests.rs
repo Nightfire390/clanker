@@ -4473,7 +4473,11 @@ fn v013_oauth_secret_isolation_lua_fs_and_redaction() {
     std::fs::create_dir_all(&cfg_dir).unwrap();
 
     // Seed secrets.toml and auth/chatgpt.json
-    std::fs::write(cfg_dir.join("secrets.toml"), "OPENAI_API_KEY = \"sk-file-secret-1111\"\n").unwrap();
+    std::fs::write(
+        cfg_dir.join("secrets.toml"),
+        "OPENAI_API_KEY = \"sk-file-secret-1111\"\n",
+    )
+    .unwrap();
     let creds = serde_json::json!({
         "provider": "chatgpt",
         "account_email": "alice@example.com",
@@ -4589,10 +4593,9 @@ fn v013_oauth_secret_isolation_lua_fs_and_redaction() {
         },
     ));
     assert_eq!(code, 0);
-    let ok_val: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(data_dir.join("state/ok.json")).unwrap(),
-    )
-    .unwrap();
+    let ok_val: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(data_dir.join("state/ok.json")).unwrap())
+            .unwrap();
     assert_eq!(ok_val, true);
 
     // Check run JSONL file was scrubbed of OAuth tokens
@@ -4600,8 +4603,14 @@ fn v013_oauth_secret_isolation_lua_fs_and_redaction() {
         let ev_file = entry.path().join("conversation.jsonl");
         if ev_file.is_file() {
             let content = std::fs::read_to_string(&ev_file).unwrap();
-            assert!(!content.contains("tok-access-secret-9999"), "access token leaked in events.jsonl");
-            assert!(!content.contains("tok-refresh-secret-8888"), "refresh token leaked in events.jsonl");
+            assert!(
+                !content.contains("tok-access-secret-9999"),
+                "access token leaked in events.jsonl"
+            );
+            assert!(
+                !content.contains("tok-refresh-secret-8888"),
+                "refresh token leaked in events.jsonl"
+            );
         }
     }
 

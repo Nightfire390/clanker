@@ -266,7 +266,11 @@ pub const TYPES: &[(&str, &str, &str)] = &[
     ("h.api.config.source", "() -> string", ""),
     ("h.api.config.generation", "() -> number", ""),
     ("h.api.config.reloading", "() -> boolean", ""),
-    ("h.api.auth.status", "(provider: string) -> AuthStatus", "Raises if provider is unknown."),
+    (
+        "h.api.auth.status",
+        "(provider: string) -> AuthStatus",
+        "Raises if provider is unknown.",
+    ),
     ("h.api.auth.list", "() -> { AuthStatus }", ""),
     ("h.api.secret.get", "(name: string) -> string?", ""),
     ("h.api.secret.has", "(name: string) -> boolean", ""),
