@@ -326,6 +326,8 @@ pub struct Host {
     pub mcp: crate::harness::mcp::Pool,
     /// Shared HTTP client for model providers.
     pub client: reqwest::Client,
+    /// Rust-only OAuth credential manager.
+    pub auth: crate::auth::AuthManager,
     /// In-flight `mcp-serve` tool calls by JSON-RPC request id.
     pub mcp_calls: RefCell<HashMap<String, Rc<CancelState>>>,
     /// Schedules whose handler the current config does not register.
@@ -342,6 +344,7 @@ impl Host {
     ) -> anyhow::Result<Rc<Host>> {
         std::fs::create_dir_all(&opts.data_dir)?;
         let runs_store = RunStore::new(&opts.data_dir)?;
+        let auth = crate::auth::AuthManager::new(opts.data_dir.clone())?;
         let schedules = ScheduleStore::new(&opts.data_dir)?;
         let log_dir = opts.data_dir.join("logs");
         std::fs::create_dir_all(&log_dir)?;
@@ -378,6 +381,7 @@ impl Host {
             client: reqwest::Client::builder()
                 .connect_timeout(Duration::from_secs(20))
                 .build()?,
+            auth,
             mcp_calls: RefCell::new(HashMap::new()),
             orphans: RefCell::new(Default::default()),
         }))

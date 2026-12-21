@@ -188,9 +188,10 @@ dependencies = [
 
 [[package]]
 name = "clanker"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "chrono",
  "clap",
  "crossterm",
@@ -200,12 +201,14 @@ dependencies = [
  "notify",
  "ratatui",
  "reqwest",
+ "ring",
  "serde",
  "serde_json",
  "tokio",
  "toml",
  "unicode-width 0.2.0",
  "url",
+ "zeroize",
 ]
 
 [[package]]

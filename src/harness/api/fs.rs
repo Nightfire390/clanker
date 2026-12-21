@@ -47,6 +47,41 @@ fn inside(p: &Path, pol: &Policy) -> bool {
     pol.roots.iter().any(|r| p.starts_with(r))
 }
 
+/// Canonicalise `p` or, if it does not exist yet, canonicalise its nearest
+/// existing ancestor and re-append the remaining components.
+fn canonical_best_effort(p: &Path) -> PathBuf {
+    if let Ok(c) = p.canonicalize() {
+        return c;
+    }
+    let mut anc = p.to_path_buf();
+    let mut rest = vec![];
+    while let Some(name) = anc.file_name() {
+        rest.push(name.to_os_string());
+        if !anc.pop() {
+            return p.to_path_buf();
+        }
+        if let Ok(mut c) = anc.canonicalize() {
+            for r in rest.into_iter().rev() {
+                c.push(r);
+            }
+            return c;
+        }
+    }
+    p.to_path_buf()
+}
+
+/// Hard-blocked secret locations that `h.api.fs` can never access, regardless
+/// of what roots a config allows: `<data_dir>/auth/` and `<config_dir>/secrets.toml`.
+fn protected_paths(host: &crate::harness::host::Host) -> (PathBuf, PathBuf) {
+    let auth_dir = canonical_best_effort(&crate::auth::auth_dir(&host.opts.data_dir));
+    let secrets_toml = canonical_best_effort(&host.opts.config_dir.join("secrets.toml"));
+    (auth_dir, secrets_toml)
+}
+
+fn is_protected(p: &Path, auth_dir: &Path, secrets_toml: &Path) -> bool {
+    p == auth_dir || p.starts_with(auth_dir) || p == secrets_toml
+}
+
 /// Resolve `path` (relative paths are relative to the first root) to a
 /// canonical path inside a root. A path that does not exist yet resolves
 /// through its nearest existing ancestor; its remaining components must be
@@ -97,6 +132,13 @@ fn resolve(lua: &Lua, pol: &Policy, path: &str) -> mlua::Result<PathBuf> {
                 .join(", ")
         )));
     }
+    let (host, _) = ctx(lua)?;
+    let (auth_dir, secrets_toml) = protected_paths(&host);
+    if is_protected(&out, &auth_dir, &secrets_toml) {
+        return Err(rt_err(format!(
+            "fs: '{path}' is inside a protected secret location and cannot be accessed"
+        )));
+    }
     Ok(out)
 }
 
@@ -143,7 +185,7 @@ pub fn glob_match(pat: &str, s: &str) -> bool {
 }
 
 /// Files under `dir` (not following symlinks), as (absolute, relative) paths.
-fn walk(dir: &Path) -> Vec<(PathBuf, String)> {
+fn walk(dir: &Path, auth_dir: &Path, secrets_toml: &Path) -> Vec<(PathBuf, String)> {
     let mut out = vec![];
     let mut stack = vec![(dir.to_path_buf(), String::new(), 0usize)];
     let mut seen = 0usize;
@@ -172,6 +214,10 @@ fn walk(dir: &Path) -> Vec<(PathBuf, String)> {
             };
             let ft = std::fs::symlink_metadata(e.path()).map(|m| m.file_type());
             if ft.as_ref().is_ok_and(|t| t.is_symlink()) {
+                continue;
+            }
+            let ep = canonical_best_effort(&e.path());
+            if is_protected(&ep, auth_dir, secrets_toml) {
                 continue;
             }
             if m.is_dir() {
@@ -293,17 +339,25 @@ pub fn install(lua: &Lua, api: &Table) -> mlua::Result<()> {
             let rd = std::fs::read_dir(&p).map_err(|e| io(&p, e))?;
             let mut v: Vec<_> = rd.flatten().collect();
             v.sort_by_key(|e| e.file_name());
+            let (host, _) = ctx(lua)?;
+            let (auth_dir, secrets_toml) = protected_paths(&host);
             let out = lua.create_table()?;
-            for (i, e) in v.iter().enumerate() {
+            let mut idx = 0;
+            for e in v.iter() {
+                let ep = canonical_best_effort(&e.path());
+                if is_protected(&ep, &auth_dir, &secrets_toml) {
+                    continue;
+                }
                 let Ok(m) = std::fs::symlink_metadata(e.path()) else {
                     continue;
                 };
+                idx += 1;
                 let t = lua.create_table()?;
                 t.set("name", e.file_name().to_string_lossy().into_owned())?;
                 t.set("path", e.path().display().to_string())?;
                 t.set("type", kind(&m))?;
                 t.set("size", m.len())?;
-                out.set(i + 1, t)?;
+                out.set(idx, t)?;
             }
             Ok(out)
         })?,
@@ -320,9 +374,11 @@ pub fn install(lua: &Lua, api: &Table) -> mlua::Result<()> {
                 None => (None, 1000),
             };
             let base = resolve(lua, &pol, dir.as_deref().unwrap_or("."))?;
+            let (host, _) = ctx(lua)?;
+            let (auth_dir, secrets_toml) = protected_paths(&host);
             let out = lua.create_table()?;
             let mut n = 0;
-            for (abs, rel) in walk(&base) {
+            for (abs, rel) in walk(&base, &auth_dir, &secrets_toml) {
                 if glob_match(&pattern, &rel) {
                     n += 1;
                     out.set(n, abs.display().to_string())?;
@@ -371,10 +427,12 @@ pub fn install(lua: &Lua, api: &Table) -> mlua::Result<()> {
                 query.clone()
             };
             let base = resolve(lua, &pol, dir.as_deref().unwrap_or("."))?;
+            let (host, _) = ctx(lua)?;
+            let (auth_dir, secrets_toml) = protected_paths(&host);
             let files = if base.is_file() {
                 vec![(base.clone(), String::new())]
             } else {
-                walk(&base)
+                walk(&base, &auth_dir, &secrets_toml)
             };
             let out = lua.create_table()?;
             let mut n = 0;

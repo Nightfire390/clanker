@@ -420,7 +420,7 @@ impl EventWriter {
             ts: now_ms(),
             body,
         };
-        let mut line = serde_json::to_string(&ev.to_value())?;
+        let mut line = crate::auth::redact_secrets(&serde_json::to_string(&ev.to_value())?);
         line.push('\n');
         self.file
             .write_all(line.as_bytes())

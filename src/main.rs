@@ -8,6 +8,7 @@
 //! (built-in or config-defined) can have one either.
 #![forbid(unsafe_code)]
 
+mod auth;
 mod bench;
 mod config;
 mod glyphs;
@@ -119,6 +120,36 @@ enum Cmd {
         /// Print the event sequence as normalized JSONL (one event per line)
         #[arg(long, conflicts_with = "raw")]
         events: bool,
+    },
+    /// Manage subscription OAuth logins (tokens stay strictly in Rust under <data-dir>/auth/)
+    Auth {
+        #[command(subcommand)]
+        cmd: AuthCmd,
+    },
+}
+
+#[derive(clap::Subcommand, Debug)]
+enum AuthCmd {
+    /// Sign in with a subscription OAuth provider (chatgpt, or grok --unofficial)
+    Login {
+        /// Provider name: chatgpt (official) or grok (unofficial, requires --unofficial)
+        provider: String,
+        /// Loopback callback port for chatgpt (0 picks a free port; set e.g. 1455 for SSH forwarding)
+        #[arg(long, default_value_t = 0)]
+        port: u16,
+        /// Required opt-in flag for unofficial / experimental OAuth providers (grok)
+        #[arg(long)]
+        unofficial: bool,
+    },
+    /// Show OAuth sign-in status (never prints tokens)
+    Status {
+        /// Optional provider name (chatgpt or grok)
+        provider: Option<String>,
+    },
+    /// Revoke and delete local OAuth credentials for a provider (chatgpt, grok, or all)
+    Logout {
+        /// Provider name (chatgpt, grok) or "all"
+        target: String,
     },
 }
 
@@ -366,6 +397,22 @@ async fn main() -> Result<()> {
         }
         Some(Cmd::Replay { run, raw, events }) => {
             std::process::exit(harness::replay::print(&data, run, *raw, *events));
+        }
+        Some(Cmd::Auth { cmd }) => {
+            let res = match cmd {
+                AuthCmd::Login {
+                    provider,
+                    port,
+                    unofficial,
+                } => auth::run_cli_login(&data, provider, *port, *unofficial).await,
+                AuthCmd::Status { provider } => auth::run_cli_status(&data, provider.as_deref()),
+                AuthCmd::Logout { target } => auth::run_cli_logout(&data, target).await,
+            };
+            if let Err(e) = res {
+                eprintln!("clanker auth: {}", auth::redact_secrets(&format!("{e:#}")));
+                std::process::exit(1);
+            }
+            return Ok(());
         }
         None => {}
     }

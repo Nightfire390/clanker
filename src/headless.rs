@@ -70,6 +70,7 @@ pub async fn run(mut h: HostHandle, opts: HeadlessOpts) -> i32 {
                 let Some(ev) = ev else { break };
                 if opts.json {
                     if let Ok(s) = serde_json::to_string(&ev) {
+                        let s = crate::auth::redact_secrets(&s);
                         let mut o = out.lock();
                         let _ = writeln!(o, "{s}");
                         let _ = o.flush();

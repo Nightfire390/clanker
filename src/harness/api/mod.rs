@@ -1,6 +1,7 @@
 //! `h.api`: the Lua authoring surface. Never exposed to the model.
 
 pub mod attach;
+pub mod auth;
 pub mod config;
 pub mod fs;
 pub mod hook;
@@ -32,6 +33,7 @@ pub fn install(lua: &Lua, host: &Rc<Host>) -> mlua::Result<()> {
     state::install(lua, &api)?;
     util::install(lua, &api)?;
     attach::install(lua, &api)?;
+    auth::install(lua, &api)?;
     fs::install(lua, &api)?;
     mcp::install(lua, &api)?;
     hook::install(lua, &api)?;

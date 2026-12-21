@@ -30,6 +30,12 @@ impl Secret {
     }
 }
 
+impl Drop for Secret {
+    fn drop(&mut self) {
+        zeroize::Zeroize::zeroize(&mut self.0);
+    }
+}
+
 impl fmt::Debug for Secret {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("Secret(***)")
@@ -41,6 +47,8 @@ impl fmt::Debug for Secret {
 pub enum ProviderKind {
     #[serde(alias = "openai", alias = "openai_compatible", alias = "openai-compat")]
     OpenaiCompatible,
+    #[serde(alias = "responses", alias = "openai_responses")]
+    OpenaiResponses,
     #[serde(alias = "claude")]
     Anthropic,
     #[serde(alias = "google")]
@@ -51,6 +59,7 @@ impl ProviderKind {
     pub fn label(self) -> &'static str {
         match self {
             Self::OpenaiCompatible => "openai-compatible",
+            Self::OpenaiResponses => "openai-responses",
             Self::Anthropic => "anthropic",
             Self::Gemini => "gemini",
         }
@@ -58,6 +67,7 @@ impl ProviderKind {
     pub fn default_base_url(self) -> &'static str {
         match self {
             Self::OpenaiCompatible => "https://api.openai.com/v1",
+            Self::OpenaiResponses => "https://api.openai.com/v1",
             Self::Anthropic => "https://api.anthropic.com",
             Self::Gemini => "https://generativelanguage.googleapis.com",
         }
@@ -65,10 +75,26 @@ impl ProviderKind {
     pub fn default_key_env(self) -> &'static str {
         match self {
             Self::OpenaiCompatible => "OPENAI_API_KEY",
+            Self::OpenaiResponses => "OPENAI_API_KEY",
             Self::Anthropic => "ANTHROPIC_API_KEY",
             Self::Gemini => "GEMINI_API_KEY",
         }
     }
+}
+
+/// How a provider authenticates requests.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ProviderAuth {
+    /// Standard API key (api_key_env or inline api_key).
+    #[default]
+    ApiKey,
+    /// Official OpenAI Sign in with ChatGPT subscription OAuth.
+    #[serde(alias = "chatgpt-oauth", alias = "siwc")]
+    Chatgpt,
+    /// Unofficial / experimental xAI Grok subscription OAuth (requires unofficial = true).
+    #[serde(alias = "grok")]
+    GrokOauth,
 }
 
 fn default_true() -> bool {
@@ -104,6 +130,12 @@ pub struct ProviderConfig {
     /// OpenAI-compatible only: request `stream_options.include_usage`.
     #[serde(default = "default_true")]
     pub stream_usage: bool,
+    /// Authentication mode: api-key (default), chatgpt, or grok-oauth.
+    #[serde(default)]
+    pub auth: ProviderAuth,
+    /// Required opt-in flag (true) for unofficial OAuth providers such as grok-oauth.
+    #[serde(default)]
+    pub unofficial: bool,
     /// Extra HTTP headers (values treated as secrets).
     #[serde(default)]
     pub headers: BTreeMap<String, Secret>,
@@ -131,6 +163,8 @@ impl ProviderConfig {
             context_window: None,
             context_windows: BTreeMap::new(),
             stream_usage: true,
+            auth: ProviderAuth::ApiKey,
+            unofficial: false,
             headers: BTreeMap::new(),
         }
     }
