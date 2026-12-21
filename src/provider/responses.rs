@@ -178,7 +178,10 @@ impl ResponsesStreamState {
                             .and_then(Value::as_str)
                             .map(str::to_string)
                             .unwrap_or_else(|| {
-                                format!("idx_{}", v.get("output_index").and_then(Value::as_u64).unwrap_or(0))
+                                format!(
+                                    "idx_{}",
+                                    v.get("output_index").and_then(Value::as_u64).unwrap_or(0)
+                                )
                             });
                         let call_id = item
                             .get("call_id")
@@ -385,7 +388,10 @@ impl Provider for Responses {
                         }
                     }
                     let mgr = self.auth_manager.as_ref().ok_or_else(|| {
-                        anyhow::anyhow!("OAuth auth manager is not configured for '{}'", self.ep.name)
+                        anyhow::anyhow!(
+                            "OAuth auth manager is not configured for '{}'",
+                            self.ep.name
+                        )
                     })?;
                     let base = mgr.endpoints().api_base_for(OAuthProvider::Chatgpt)?;
                     let tok = mgr.access_token(OAuthProvider::Chatgpt).await?;
@@ -407,7 +413,10 @@ impl Provider for Responses {
                         }
                     }
                     let mgr = self.auth_manager.as_ref().ok_or_else(|| {
-                        anyhow::anyhow!("OAuth auth manager is not configured for '{}'", self.ep.name)
+                        anyhow::anyhow!(
+                            "OAuth auth manager is not configured for '{}'",
+                            self.ep.name
+                        )
                     })?;
                     let base = mgr.endpoints().api_base_for(OAuthProvider::Grok)?;
                     let tok = mgr.access_token(OAuthProvider::Grok).await?;
@@ -431,7 +440,10 @@ impl Provider for Responses {
             }
             let resp = send_checked(&ep_for_err, self.ep.apply_headers(rb)).await?;
             let mut st = ResponsesStreamState::default();
-            read_sse(resp, |ev| st.handle_event(ev.event.as_deref().unwrap_or(""), &ev.data, &mut *on_event)).await?;
+            read_sse(resp, |ev| {
+                st.handle_event(ev.event.as_deref().unwrap_or(""), &ev.data, &mut *on_event)
+            })
+            .await?;
             st.finish(on_event);
             if !st.completed {
                 bail!("responses stream ended before response.completed");
@@ -488,7 +500,11 @@ mod tests {
             }],
         };
 
-        let cg = build_body(&req, &ep("https://api.openai.com/v1"), ProviderAuth::Chatgpt);
+        let cg = build_body(
+            &req,
+            &ep("https://api.openai.com/v1"),
+            ProviderAuth::Chatgpt,
+        );
         assert_eq!(cg["store"], false);
         assert_eq!(cg["stream"], true);
         assert_eq!(cg["instructions"], "Be brief.");
@@ -507,19 +523,26 @@ mod tests {
     async fn responses_streams_text_tool_calls_usage_and_requires_completed() {
         let sse = concat!(
             "event: response.output_text.delta\n",
-            r#"data: {"type":"response.output_text.delta","delta":"Hello "}"#, "\n\n",
+            r#"data: {"type":"response.output_text.delta","delta":"Hello "}"#,
+            "\n\n",
             "event: response.output_text.delta\n",
-            r#"data: {"type":"response.output_text.delta","delta":"world"}"#, "\n\n",
+            r#"data: {"type":"response.output_text.delta","delta":"world"}"#,
+            "\n\n",
             "event: response.output_item.added\n",
-            r#"data: {"type":"response.output_item.added","output_index":1,"item":{"id":"fc_1","type":"function_call","call_id":"call_42","name":"web_fetch","arguments":""}}"#, "\n\n",
+            r#"data: {"type":"response.output_item.added","output_index":1,"item":{"id":"fc_1","type":"function_call","call_id":"call_42","name":"web_fetch","arguments":""}}"#,
+            "\n\n",
             "event: response.function_call_arguments.delta\n",
-            r#"data: {"type":"response.function_call_arguments.delta","item_id":"fc_1","delta":"{\"url\":"}"#, "\n\n",
+            r#"data: {"type":"response.function_call_arguments.delta","item_id":"fc_1","delta":"{\"url\":"}"#,
+            "\n\n",
             "event: response.function_call_arguments.delta\n",
-            r#"data: {"type":"response.function_call_arguments.delta","item_id":"fc_1","delta":"\"https://example.com\"}"}"#, "\n\n",
+            r#"data: {"type":"response.function_call_arguments.delta","item_id":"fc_1","delta":"\"https://example.com\"}"}"#,
+            "\n\n",
             "event: response.output_item.done\n",
-            r#"data: {"type":"response.output_item.done","output_index":1,"item":{"id":"fc_1","type":"function_call","call_id":"call_42","name":"web_fetch","arguments":"{\"url\":\"https://example.com\"}"}}"#, "\n\n",
+            r#"data: {"type":"response.output_item.done","output_index":1,"item":{"id":"fc_1","type":"function_call","call_id":"call_42","name":"web_fetch","arguments":"{\"url\":\"https://example.com\"}"}}"#,
+            "\n\n",
             "event: response.completed\n",
-            r#"data: {"type":"response.completed","response":{"id":"resp_1","usage":{"input_tokens":12,"output_tokens":7}}}"#, "\n\n"
+            r#"data: {"type":"response.completed","response":{"id":"resp_1","usage":{"input_tokens":12,"output_tokens":7}}}"#,
+            "\n\n"
         );
         let (base, reqs) = testutil::serve(vec![testutil::sse(sse)]).await;
         let p = Responses::new(ep(&base), ProviderAuth::ApiKey, false, None, None);
@@ -549,7 +572,11 @@ mod tests {
         assert!(reqs[0].starts_with("POST /responses"));
 
         // Missing response.completed must error
-        let incomplete_sse = concat!("event: response.output_text.delta\n", r#"data: {"type":"response.output_text.delta","delta":"partial"}"#, "\n\n");
+        let incomplete_sse = concat!(
+            "event: response.output_text.delta\n",
+            r#"data: {"type":"response.output_text.delta","delta":"partial"}"#,
+            "\n\n"
+        );
         let (base2, _r2) = testutil::serve(vec![testutil::sse(incomplete_sse)]).await;
         let p2 = Responses::new(ep(&base2), ProviderAuth::ApiKey, false, None, None);
         let err = p2.stream(&req, &mut |_| {}).await.unwrap_err();
