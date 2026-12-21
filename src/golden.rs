@@ -136,15 +136,17 @@ fn golden_default_layout_matches_v010() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
     let write = std::env::var_os("CLANKER_WRITE_GOLDEN").is_some();
     for (name, s) in scenarios() {
-        // The welcome screen shows the version: compare as 0.10.0.
-        let s = s.replace(
-            &format!("v{}", env!("CARGO_PKG_VERSION")),
-            &format!(
-                "v{:<width$}",
-                "0.10.0",
-                width = env!("CARGO_PKG_VERSION").len()
-            ),
-        );
+        // The welcome screen shows the version: compare as 0.10.0. The
+        // replacement is padded (or, when the current version is shorter,
+        // absorbs the spaces after it) so the line keeps its width.
+        let cur = format!("v{}", env!("CARGO_PKG_VERSION"));
+        let want = "v0.10.0";
+        let s = if cur.len() < want.len() {
+            let padded = format!("{cur}{}", " ".repeat(want.len() - cur.len()));
+            s.replace(&padded, want)
+        } else {
+            s.replace(&cur, &format!("{want:<width$}", width = cur.len()))
+        };
         let p = dir.join(format!("{name}.txt"));
         if write {
             std::fs::create_dir_all(&dir).unwrap();
