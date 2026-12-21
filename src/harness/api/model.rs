@@ -15,7 +15,7 @@ use crate::harness::events::{EventBody, ToolCallRec, Usage};
 use crate::harness::front::{FrontEvent, RunStatus};
 use crate::harness::host::{Host, RunRt, cancellable, current_task};
 use crate::harness::vm::{HarnessConfig, ctx, opt, rt_err, to_json, to_lua};
-use crate::provider::{ChatRequest, StreamEvent, ToolSpec, build_provider};
+use crate::provider::{ChatRequest, StreamEvent, ToolSpec, build_provider_with_auth};
 use mlua::{Lua, Table, Value as LV};
 use serde_json::{Value, json};
 use std::rc::Rc;
@@ -199,9 +199,13 @@ async fn request(lua: Lua, o: Table) -> mlua::Result<Table> {
         pcfg.temperature = Some(t);
     }
     // Keys: the environment first, then `<config dir>/secrets.toml`.
-    let provider = build_provider(&pname, &pcfg, host.client.clone(), &|k| {
-        crate::harness::api::util::lookup_secret(&host, k)
-    });
+    let provider = build_provider_with_auth(
+        &pname,
+        &pcfg,
+        host.client.clone(),
+        &|k| crate::harness::api::util::lookup_secret(&host, k),
+        Some(&host.auth),
+    );
     let messages = match opt::<Table>(&o, "messages")? {
         Some(t) => {
             let mut m = messages_from_lua(&t)?;

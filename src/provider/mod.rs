@@ -4,8 +4,9 @@
 pub mod anthropic;
 pub mod gemini;
 pub mod openai;
+pub mod responses;
 
-use crate::config::{EnvLookup, ProviderConfig, ProviderKind, Secret};
+use crate::config::{EnvLookup, ProviderAuth, ProviderConfig, ProviderKind, Secret};
 use crate::sse::{SseEvent, SseParser};
 use anyhow::{Result, anyhow, bail};
 use futures_util::{StreamExt, future::BoxFuture};
@@ -243,7 +244,7 @@ impl Endpoint {
                 out = out.replace(v.expose(), "***");
             }
         }
-        out
+        crate::auth::redact_secrets(&out)
     }
 
     pub fn apply_headers(&self, mut rb: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
@@ -254,15 +255,26 @@ impl Endpoint {
     }
 }
 
-pub fn build_provider(
+pub fn build_provider_with_auth(
     name: &str,
     cfg: &ProviderConfig,
     client: reqwest::Client,
     env: EnvLookup,
+    auth: Option<&crate::auth::AuthManager>,
 ) -> Arc<dyn Provider> {
     let ep = Endpoint::from_config(name, cfg, client, env);
+    if cfg.kind == ProviderKind::OpenaiResponses || cfg.auth != ProviderAuth::ApiKey {
+        return Arc::new(responses::Responses::new(
+            ep,
+            cfg.auth,
+            cfg.unofficial,
+            cfg.base_url.clone(),
+            auth.cloned(),
+        ));
+    }
     match cfg.kind {
         ProviderKind::OpenaiCompatible => Arc::new(openai::OpenAi::new(ep)),
+        ProviderKind::OpenaiResponses => unreachable!(),
         ProviderKind::Anthropic => Arc::new(anthropic::Anthropic::new(ep)),
         ProviderKind::Gemini => Arc::new(gemini::Gemini::new(ep)),
     }

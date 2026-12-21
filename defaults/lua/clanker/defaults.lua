@@ -139,16 +139,25 @@ function M.providers()
       default_model = "gemini-2.5-flash",
       models = { "gemini-2.5-flash", "gemini-2.5-pro" },
     },
+    chatgpt = {
+      kind = "openai-responses",
+      auth = "chatgpt",
+      default_model = "gpt-5.4",
+      models = { "gpt-5.4", "gpt-5.4-mini", "gpt-5.3-codex" },
+    },
   }
 end
 
---- The first provider whose key is set (in this order), or nil.
+--- The first provider whose key (or OAuth login) is ready (in this order), or nil.
 function M.find_default(providers)
   for _, name in { "openai", "anthropic", "gemini" } do
     local p = providers[name]
     if p and p.api_key_env and api.secret.has(p.api_key_env) then
       return name
     end
+  end
+  if providers.chatgpt and api.auth.status("chatgpt").signed_in then
+    return "chatgpt"
   end
   return nil
 end
