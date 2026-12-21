@@ -4453,3 +4453,157 @@ fn v012_tool_call_records_hook_rewritten_args() {
     assert!(ev.iter().any(|e| matches!(&e.body,
         EventBody::HookFired { effect, after, .. } if effect == "cancelled" && after["reason"] == "no")));
 }
+
+/// OAuth secret isolation: Lua h.api.auth never exposes tokens, h.api.secret
+/// cannot read OAuth tokens, h.api.fs hard-blocks auth/ and secrets.toml (even
+/// via symlinks or ..), and EventWriter redacts registered OAuth tokens.
+#[test]
+fn v013_oauth_secret_isolation_lua_fs_and_redaction() {
+    let dir = std::env::temp_dir().join(format!(
+        "clanker-iso-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let cfg_dir = dir.join("cfg");
+    let data_dir = dir.join("data");
+    std::fs::create_dir_all(data_dir.join("auth")).unwrap();
+    std::fs::create_dir_all(data_dir.join("sub")).unwrap();
+    std::fs::create_dir_all(&cfg_dir).unwrap();
+
+    // Seed secrets.toml and auth/chatgpt.json
+    std::fs::write(cfg_dir.join("secrets.toml"), "OPENAI_API_KEY = \"sk-file-secret-1111\"\n").unwrap();
+    let creds = serde_json::json!({
+        "provider": "chatgpt",
+        "account_email": "alice@example.com",
+        "subject": "sub-1",
+        "issuer": "https://auth.openai.com",
+        "client_id": "oaiapp_abc",
+        "ext_agent_host_id": "urn:uuid:11111111-1111-4111-8111-111111111111",
+        "id_token": "jwt-id-secret-7777",
+        "access_token": "tok-access-secret-9999",
+        "refresh_token": "tok-refresh-secret-8888",
+        "token_type": "Bearer",
+        "expires_at": 4102444800_i64,
+        "scopes": ["openid", "chatgpt.tokens.use.direct"],
+        "saved_at": "2026-12-21T00:00:00Z",
+        "unofficial": false
+    });
+    std::fs::write(
+        data_dir.join("auth/chatgpt.json"),
+        serde_json::to_string(&creds).unwrap(),
+    )
+    .unwrap();
+    std::fs::write(data_dir.join("public.txt"), "safe content").unwrap();
+
+    #[cfg(unix)]
+    {
+        let _ = std::os::unix::fs::symlink(
+            data_dir.join("auth/chatgpt.json"),
+            data_dir.join("sneaky-link.json"),
+        );
+    }
+
+    let lua_code = format!(
+        r#"
+        local st = h.api.auth.status("chatgpt")
+        assert(st.signed_in == true, "expected signed_in")
+        assert(st.account_email == "alice@example.com")
+        assert(st.has_refresh_token == true)
+        assert(st.unofficial == false)
+        local encoded = h.api.json.encode(st) .. h.api.json.encode(h.api.auth.list())
+        assert(not encoded:find("tok-access-secret", 1, true), "access token leaked to Lua")
+        assert(not encoded:find("tok-refresh-secret", 1, true), "refresh token leaked to Lua")
+        assert(not encoded:find("jwt-id-secret", 1, true), "id token leaked to Lua")
+
+        -- h.api.secret cannot read OAuth tokens
+        assert(h.api.secret.get("chatgpt") == nil)
+        assert(h.api.secret.get("CHATGPT_ACCESS_TOKEN") == nil)
+
+        -- Allow BOTH config_dir and data_dir as fs roots; secrets must STILL be blocked!
+        h.api.fs.allow{{ roots = {{ {cfg:?}, {data:?} }}, write = false }}
+        assert(h.api.fs.read({pub:?}) == "safe content")
+
+        local ok1, e1 = pcall(h.api.fs.read, {sec:?})
+        assert(not ok1 and tostring(e1):find("protected secret", 1, true), "secrets.toml must be blocked: " .. tostring(e1))
+
+        local ok2, e2 = pcall(h.api.fs.read, {cg:?})
+        assert(not ok2 and tostring(e2):find("protected secret", 1, true), "auth/chatgpt.json must be blocked: " .. tostring(e2))
+
+        local ok3, e3 = pcall(h.api.fs.read, {dotdot:?})
+        assert(not ok3 and tostring(e3):find("protected secret", 1, true), ".. traversal into auth must be blocked: " .. tostring(e3))
+
+        local ok4 = pcall(h.api.fs.read, {sym:?})
+        assert(not ok4, "symlink to auth/chatgpt.json must be blocked")
+
+        -- list, glob, and search must hide secrets.toml and auth/
+        for _, e in ipairs(h.api.fs.list({data:?})) do
+            assert(e.name ~= "auth", "auth dir must be hidden from fs.list")
+        end
+        for _, e in ipairs(h.api.fs.list({cfg:?})) do
+            assert(e.name ~= "secrets.toml", "secrets.toml must be hidden from fs.list")
+        end
+        for _, p in ipairs(h.api.fs.glob("**/*", {{ path = {data:?} }})) do
+            assert(not p:find("chatgpt.json", 1, true), "auth file leaked in fs.glob")
+        end
+        local hits = h.api.fs.search("tok-access-secret", {{ path = {data:?} }})
+        assert(#hits == 0, "auth file leaked in fs.search")
+
+        -- Event log redaction: even if a string contains a token, EventWriter scrubs it
+        local r = h.api.loop.start(function(run)
+            run:note("leaked? tok-access-secret-9999 and tok-refresh-secret-8888")
+        end, {{ name = "iso" }})
+        h.api.state.set("ok", true)
+        "#,
+        cfg = cfg_dir.display().to_string(),
+        data = data_dir.display().to_string(),
+        pub = data_dir.join("public.txt").display().to_string(),
+        sec = cfg_dir.join("secrets.toml").display().to_string(),
+        cg = data_dir.join("auth/chatgpt.json").display().to_string(),
+        dotdot = data_dir.join("sub/../auth/chatgpt.json").display().to_string(),
+        sym = data_dir.join("sneaky-link.json").display().to_string(),
+    );
+
+    let init_path = cfg_dir.join("init.lua");
+    std::fs::write(&init_path, &lua_code).unwrap();
+    let handle = crate::harness::host::spawn(crate::harness::host::HostOptions {
+        config: crate::harness::host::ConfigSource::File(init_path),
+        config_dir: cfg_dir.clone(),
+        data_dir: data_dir.clone(),
+        mode: crate::harness::host::Mode::Headless,
+        watch: false,
+        fallback: false,
+        env: std::sync::Arc::new(|_| None),
+        cli: serde_json::json!({}),
+    });
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let code = rt.block_on(crate::headless::run(
+        handle,
+        crate::headless::HeadlessOpts {
+            json: false,
+            prompts: vec![],
+            read_stdin: false,
+            linger: Some(std::time::Duration::from_millis(200)),
+            quiet: true,
+        },
+    ));
+    assert_eq!(code, 0);
+    let ok_val: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(data_dir.join("state/ok.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(ok_val, true);
+
+    // Check run JSONL file was scrubbed of OAuth tokens
+    for entry in std::fs::read_dir(data_dir.join("runs")).unwrap().flatten() {
+        let ev_file = entry.path().join("conversation.jsonl");
+        if ev_file.is_file() {
+            let content = std::fs::read_to_string(&ev_file).unwrap();
+            assert!(!content.contains("tok-access-secret-9999"), "access token leaked in events.jsonl");
+            assert!(!content.contains("tok-refresh-secret-8888"), "refresh token leaked in events.jsonl");
+        }
+    }
+
+    let _ = std::fs::remove_dir_all(dir);
+}

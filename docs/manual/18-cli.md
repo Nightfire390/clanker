@@ -112,6 +112,8 @@ state/<namespace>/<key>.json   h.api.state.ns(namespace); state/model/ is the mo
 schedules.json                 every pending schedule
 harness.jsonl                  harness-level events (schedules without a run)
 logs/harness.log               the log (h.api.log, MCP server stderr)
+auth/<provider>.json           OAuth credentials (0700 dir, 0600 files; Rust-only)
+auth/host_id                   persistent urn:uuid host ID for ChatGPT OAuth (0600)
 ```
 
 ### File formats
@@ -184,6 +186,9 @@ clanker [OPTIONS] [COMMAND]
 |---|---|
 | `clanker mcp-serve [-c FILE] [--data-dir DIR]` | serve the config's tools over MCP stdio ([17](17-mcp.md)) |
 | `clanker replay <RUN> [--events \| --raw] [-c FILE] [--data-dir DIR]` | print a run ([Replay](#replay)) |
+| `clanker auth login <PROVIDER> [--port N] [--unofficial]` | sign in with subscription OAuth (`chatgpt`, or `grok --unofficial`); prints URL/code without spawning a browser |
+| `clanker auth status [PROVIDER]` | show OAuth sign-in status (email, expiry, refresh; never prints tokens) |
+| `clanker auth logout <PROVIDER \| all>` | revoke refresh token (best-effort) and delete local OAuth credentials |
 | `clanker help [COMMAND]` | help |
 
 `-p`, `-m`, `-r` and `--no-tools` mean nothing to the harness itself: the

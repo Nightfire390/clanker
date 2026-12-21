@@ -32,6 +32,10 @@ pub const ALIASES: &[(&str, &str)] = &[
         "{ text: string, tool_calls: { ToolCall }, provider: string?, model: string?, usage: Usage?, error: string?, interrupted: boolean?, cancelled: boolean?, stopped: boolean? }",
     ),
     (
+        "AuthStatus",
+        "{ provider: string, signed_in: boolean, account_email: string?, expires_at: number?, has_refresh_token: boolean, scopes: { string }, unofficial: boolean }",
+    ),
+    (
         "ProviderInfo",
         "{ name: string, kind: string, base_url: string?, models: { string }, default_model: string?, has_key: boolean }",
     ),
@@ -262,6 +266,8 @@ pub const TYPES: &[(&str, &str, &str)] = &[
     ("h.api.config.source", "() -> string", ""),
     ("h.api.config.generation", "() -> number", ""),
     ("h.api.config.reloading", "() -> boolean", ""),
+    ("h.api.auth.status", "(provider: string) -> AuthStatus", "Raises if provider is unknown."),
+    ("h.api.auth.list", "() -> { AuthStatus }", ""),
     ("h.api.secret.get", "(name: string) -> string?", ""),
     ("h.api.secret.has", "(name: string) -> boolean", ""),
     (

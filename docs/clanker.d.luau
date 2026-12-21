@@ -13,6 +13,7 @@ type MessageAttachment = { kind: string, name: string, content: string, lines: n
 type Message = { role: "system" | "user" | "assistant" | "tool" | "notice", content: string, tool_calls: { ToolCall }?, tool_call_id: string?, name: string?, attachments: { MessageAttachment }? }
 type ModelRequest = { model: string?, messages: { Message }, system: string?, tools: (boolean | { string })?, temperature: number?, max_tokens: number?, run: (Run | string | false)? }
 type ModelResult = { text: string, tool_calls: { ToolCall }, provider: string?, model: string?, usage: Usage?, error: string?, interrupted: boolean?, cancelled: boolean?, stopped: boolean? }
+type AuthStatus = { provider: string, signed_in: boolean, account_email: string?, expires_at: number?, has_refresh_token: boolean, scopes: { string }, unofficial: boolean }
 type ProviderInfo = { name: string, kind: string, base_url: string?, models: { string }, default_model: string?, has_key: boolean }
 type ContextWindow = { limit: number, reserve: number, source: "config" | "builtin" | "fallback", provider: string, model: string }
 type Event = { v: number, seq: number, ts: number, run_id: string, type: string, data: JsonTable }
@@ -138,6 +139,12 @@ declare h: {
       list: () -> { Attachment },
       --- Remove one; true if it existed.
       remove: (id: number) -> boolean,
+    },
+    auth: {
+      --- Array of non-secret status tables for all supported OAuth providers.
+      list: () -> { AuthStatus },
+      --- Non-secret status table for one OAuth provider (`"chatgpt"` or `"grok"`): `{ provider, signed_in, account_email?, expires_at?, has_refresh_token, scopes, unofficial }`.
+      status: (provider: string) -> AuthStatus,
     },
     cancel: {
       --- Raise `cancelled` if cancellation was requested.

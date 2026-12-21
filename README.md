@@ -14,7 +14,7 @@ Clanker is a bring-your-own-key terminal chat app and agent harness. Its Rust co
    clanker
    ```
 
-   In PowerShell, set `$env:OPENAI_API_KEY = "your-key"` and run `clanker`. You can use `ANTHROPIC_API_KEY` or `GEMINI_API_KEY` instead. For a local or hosted OpenAI-compatible endpoint, see [provider setup](docs/manual/02-providers.md).
+   In PowerShell, set `$env:OPENAI_API_KEY = "your-key"` and run `clanker`. You can use `ANTHROPIC_API_KEY` or `GEMINI_API_KEY` instead — or sign in with your ChatGPT subscription via `clanker auth login chatgpt` and run `clanker -p chatgpt`. For local endpoints or opt-in Grok OAuth, see [provider setup](docs/manual/02-providers.md).
 3. Type a message and press **Enter**. Press **F1** for help, **Ctrl+P** for the command palette, or **Esc** to interrupt a reply.
 
 ### Build from source

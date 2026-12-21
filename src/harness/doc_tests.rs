@@ -422,6 +422,23 @@ h.api.state.set("names", out)
                 check(&format!("{n} flag"), l, corpus.contains(&format!("--{l}")));
             }
         }
+        for sub in sc.get_subcommands() {
+            let sn = sub.get_name();
+            check(
+                "nested subcommand",
+                &format!("{n} {sn}"),
+                corpus.contains(&format!("clanker {n} {sn}")),
+            );
+            for a in sub.get_arguments() {
+                if let Some(l) = a.get_long() {
+                    check(
+                        &format!("{n} {sn} flag"),
+                        l,
+                        corpus.contains(&format!("--{l}")),
+                    );
+                }
+            }
+        }
     }
     for f in crate::harness::apidoc::documented_functions() {
         check("function", &f, corpus.contains(&f));

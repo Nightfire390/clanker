@@ -95,6 +95,27 @@ assert(h.api.config.get("no.such.setting") == nil)
 assert(type(h.api.config.data_dir()) == "string")
 ```
 
+## h.api.auth
+
+Read-only, non-secret status of Rust-managed subscription OAuth logins stored under `<data dir>/auth/`. OAuth access, refresh, and ID tokens are never exposed to Lua or the model. Sign in from the CLI with `clanker auth login chatgpt` (official) or `clanker auth login grok --unofficial` (unofficial/experimental).
+
+- `h.api.auth.status(provider)`  
+  Non-secret status table for one OAuth provider (`"chatgpt"` or `"grok"`): `{ provider, signed_in, account_email?, expires_at?, has_refresh_token, scopes, unofficial }`.  
+  *Type:* `h.api.auth.status: (provider: string) -> AuthStatus`  
+  *Errors:* Raises if provider is unknown.
+- `h.api.auth.list()`  
+  Array of non-secret status tables for all supported OAuth providers.  
+  *Type:* `h.api.auth.list: () -> { AuthStatus }`
+
+Example:
+
+```lua
+-- tested
+local st = h.api.auth.status("chatgpt")
+assert(st.provider == "chatgpt" and type(st.signed_in) == "boolean")
+assert(#h.api.auth.list() >= 2)
+```
+
 ## h.api.secret
 
 Read-only access to secrets: environment variables first, then `<config dir>/secrets.toml` (flat `NAME = "value"` pairs). Secrets live outside `state/` and no shipped tool can read them.

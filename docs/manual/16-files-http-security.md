@@ -133,3 +133,32 @@ their key through `api_key_env` the same way
 ([2. Providers](02-providers.md#keys-and-secrets)). Pass a secret to a
 tool's HTTP request in Lua; never put it in a tool result, state or a
 message.
+
+
+## OAuth token isolation
+
+Subscription OAuth credentials (`clanker auth login`) follow stricter
+isolation than `secrets.toml`:
+
+- **Rust-only storage:** tokens live in `<data dir>/auth/<provider>.json`
+  inside a `0700` directory, written atomically (temp file created with
+  `0600` permissions + `fsync` + `rename`). Token buffers are zeroized
+  on drop in memory.
+- **Zero Lua or model exposure:** `h.api.secret.get` and `h.api.config.get`
+  cannot read OAuth tokens. Lua only sees non-secret metadata through
+  `h.api.auth.status` and `h.api.auth.list`.
+- **Hard-blocked from `h.api.fs`:** `<data dir>/auth/` and
+  `<config dir>/secrets.toml` are always refused by `h.api.fs` (even if a
+  config allows `~`, `<config dir>`, or `<data dir>` as a root, and
+  after resolving `..` and symlinks), and are hidden from `fs.list`,
+  `fs.glob`, and `fs.search`.
+- **Redaction:** all loaded and refreshed access, refresh, and ID tokens are
+  scrubbed (`***`) from provider errors, run JSONL event logs, and
+  `--json` headless output.
+- **Host pinning and no redirects:** OAuth bearer tokens are only sent over
+  HTTPS to their pinned official hosts (`api.openai.com` / `auth.openai.com`
+  for ChatGPT; `cli-chat-proxy.grok.com` / `auth.x.ai` for Grok) with
+  HTTP redirects disabled. Lua `base_url` overrides are rejected.
+- **No process spawning:** `clanker auth login` prints the authorization URL
+  (or device code) for you to open in your browser rather than spawning a
+  browser or shell subprocess.

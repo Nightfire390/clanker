@@ -285,3 +285,44 @@ fn replay_raw_is_byte_identical_and_transcript_shows_every_field() {
     );
     assert!(t.contains("1 interrupted · 1 schedule fires"), "{t}");
 }
+
+#[test]
+fn auth_cli_status_logout_and_grok_unofficial_gate() {
+    let d = tmp("auth-cli");
+    let data = d.join("data");
+
+    // status shows both providers as not signed in
+    let st = Command::new(env!("CARGO_BIN_EXE_clanker"))
+        .args(["--data-dir"])
+        .arg(&data)
+        .args(["auth", "status"])
+        .output()
+        .unwrap();
+    assert!(st.status.success());
+    let stdout = String::from_utf8_lossy(&st.stdout);
+    assert!(stdout.contains("chatgpt: not signed in"), "{stdout}");
+    assert!(stdout.contains("grok [unofficial]: not signed in"), "{stdout}");
+
+    // grok login without --unofficial must fail with clear opt-in message
+    let grok = Command::new(env!("CARGO_BIN_EXE_clanker"))
+        .args(["--data-dir"])
+        .arg(&data)
+        .args(["auth", "login", "grok"])
+        .output()
+        .unwrap();
+    assert!(!grok.status.success());
+    let stderr = String::from_utf8_lossy(&grok.stderr);
+    assert!(stderr.contains("--unofficial"), "{stderr}");
+
+    // logout when not signed in succeeds cleanly
+    let lo = Command::new(env!("CARGO_BIN_EXE_clanker"))
+        .args(["--data-dir"])
+        .arg(&data)
+        .args(["auth", "logout", "chatgpt"])
+        .output()
+        .unwrap();
+    assert!(lo.status.success());
+    assert!(String::from_utf8_lossy(&lo.stdout).contains("not signed in"));
+
+    let _ = std::fs::remove_dir_all(d);
+}

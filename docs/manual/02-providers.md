@@ -179,3 +179,94 @@ h.api.config.set{
 Note that the OpenRouter model name contains a `/`: use
 `"openrouter/anthropic/claude-sonnet-4.5"` as the spec (the part before the
 first `/` is the provider).
+
+
+## Subscription OAuth (`openai-responses`)
+
+In addition to API keys, Clanker supports OAuth logins for subscription plans
+via the `openai-responses` (alias `responses`) provider kind. OAuth tokens
+stay strictly on the Rust side under `<data dir>/auth/` (`0700` directory,
+`0600` files) and are never exposed to Lua or the model.
+
+### ChatGPT subscription (official)
+
+OpenAI's **Sign in with ChatGPT** open-source program lets local apps send
+eligible Responses API requests using your ChatGPT Go, Plus, Pro, or Business
+plan. Sign in once from the CLI:
+
+```bash
+clanker auth login chatgpt
+```
+
+Clanker prints an authorization URL (it never spawns a browser subprocess) and
+listens on a local loopback port (`127.0.0.1`). On a remote SSH host, pass
+`--port 1455` and forward `-L 1455:127.0.0.1:1455`.
+
+The built-in defaults already include a `chatgpt` provider, so after signing
+in you can run `clanker -p chatgpt` (or `/provider chatgpt` in the TUI).
+If you define it yourself:
+
+```lua
+-- example only: official ChatGPT subscription OAuth
+h.api.config.set{
+  providers = {
+    chatgpt = {
+      kind = "openai-responses",
+      auth = "chatgpt",
+      default_model = "gpt-5.4",
+      models = { "gpt-5.4", "gpt-5.4-mini", "gpt-5.3-codex" },
+    },
+  },
+}
+```
+
+Notes for `auth = "chatgpt"`:
+
+- Requests are host-pinned to `https://api.openai.com/v1/responses` with
+  `store = false` and `stream = true`; `base_url` overrides are rejected.
+- Unsupported preview parameters (`max_tokens`, `temperature`) are omitted.
+- Access tokens refresh automatically before expiry (serialized so rotating
+  refresh tokens never race).
+
+### Grok subscription (unofficial / opt-in)
+
+xAI promotes SuperGrok / X Premium+ OAuth in named partners, but does not yet
+have a public self-serve partner program. Clanker includes an **unofficial,
+experimental** opt-in device-code login using the public Grok CLI OAuth client:
+
+```bash
+clanker auth login grok --unofficial
+```
+
+To use it, explicitly add a provider with `auth = "grok-oauth"` and
+`unofficial = true` (it is not enabled in the built-in defaults):
+
+```lua
+-- example only: opt-in unofficial Grok subscription OAuth
+h.api.config.set{
+  providers = {
+    grok = {
+      kind = "openai-responses",
+      auth = "grok-oauth",
+      unofficial = true,
+      default_model = "grok-4",
+      models = { "grok-4" },
+    },
+  },
+}
+```
+
+Requests are host-pinned to `https://cli-chat-proxy.grok.com/v1/responses`;
+`base_url` overrides are rejected.
+
+### Inspecting OAuth status from Lua
+
+`h.api.auth.status(provider)` and `h.api.auth.list()` return non-secret
+metadata only (`signed_in`, `account_email`, `expires_at`,
+`has_refresh_token`, `scopes`, `unofficial`). Tokens are never returned.
+
+```lua
+-- tested
+local st = h.api.auth.status("chatgpt")
+assert(st.provider == "chatgpt" and type(st.signed_in) == "boolean")
+```
