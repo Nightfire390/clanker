@@ -4653,3 +4653,113 @@ fn v013_oauth_secret_isolation_lua_fs_and_redaction() {
 
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn server_tool_calls_are_recorded_for_display_and_never_sent_back() {
+    let sse_body = |events: &[&str]| -> String {
+        events
+            .iter()
+            .map(|e| format!("data: {e}\n\n"))
+            .collect::<Vec<_>>()
+            .concat()
+    };
+    let first = sse_body(&[
+        r#"{"type":"response.output_item.added","output_index":0,"item":{"id":"ws_1","type":"web_search_call","status":"in_progress"}}"#,
+        r#"{"type":"response.output_item.done","output_index":0,"item":{"id":"ws_1","type":"web_search_call","status":"completed","action":{"type":"search","query":"rust news"}}}"#,
+        r#"{"type":"response.output_item.added","output_index":1,"item":{"id":"ctc_1","type":"custom_tool_call","name":"x_keyword_search","input":""}}"#,
+        r#"{"type":"response.custom_tool_call_input.done","output_index":1,"item_id":"ctc_1","input":"{\"query\":\"rust\"}"}"#,
+        r#"{"type":"response.output_item.done","output_index":1,"item":{"id":"ctc_1","type":"custom_tool_call","name":"x_keyword_search","input":"{\"query\":\"rust\"}"}}"#,
+        r#"{"type":"response.output_text.delta","delta":"Answer."}"#,
+        r#"{"type":"response.completed","response":{"usage":{"input_tokens":3,"output_tokens":2}}}"#,
+    ]);
+    let second = sse_body(&[
+        r#"{"type":"response.output_text.delta","delta":"More."}"#,
+        r#"{"type":"response.completed","response":{}}"#,
+    ]);
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (url, reqs) = rt.block_on(serve(vec![sse(&first), sse(&second)]));
+    let code = format!(
+        r#"
+        h.api.config.set{{ providers = {{ resp = {{ kind = "openai-responses", base_url = "{url}/v1", api_key_env = "RESP_KEY", models = {{ "m" }} }} }}, default_model="resp/m" }} 
+        local seen = {{}}
+        h.api.hook.on("server_tool_call", function(ev)
+          table.insert(seen, ev.phase .. ":" .. ev.name .. ":" .. ev.status)
+          if ev.name == "x_keyword_search" and ev.phase == "done" then return {{ display = "X looked up " .. ev.summary }} end
+        end)
+        local run
+        h.api.loop.start(function(r) run = r end, {{ name = "st" }})
+        while not run do h.api.time.sleep(0.01) end
+        run:user("hi")
+        local resp = h.api.model.request{{ run = run, messages = {{ {{ role = "user", content = "hi" }} }} }}
+        assert(#resp.tool_calls == 0, "hosted calls must not be local tool calls")
+        assert(#resp.server_tool_calls == 2, "server_tool_calls: " .. #resp.server_tool_calls)
+        assert(resp.server_tool_calls[1].name == "web_search" and resp.server_tool_calls[1].summary == "rust news")
+        assert(resp.server_tool_calls[2].name == "x_keyword_search")
+        run:user("again")
+        local msgs = run:messages()
+        for _, m in msgs do
+          assert(not (m.tool_calls and #m.tool_calls > 0), "no tool calls in history")
+          assert(m.role ~= "tool", "no tool results in history")
+        end
+        h.api.model.request{{ run = run, messages = msgs }}
+        h.api.log.info("SEEN " .. table.concat(seen, ","))
+        "#
+    );
+    let o = run(
+        &code,
+        Script {
+            env: vec![("RESP_KEY".into(), "k".into())],
+            ..Default::default()
+        },
+    );
+    o.assert_ok();
+    let ids = o.run_ids();
+    let evs = o.run_events(&ids[0]);
+    let _st: Vec<_> = evs
+        .iter()
+        .filter_map(|e| match &e.body {
+            EventBody::ServerToolCall {
+                name,
+                phase,
+                summary,
+                display,
+                ..
+            } => Some((
+                name.clone(),
+                phase.clone(),
+                summary.clone(),
+                display.clone(),
+            )),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        !evs.iter()
+            .any(|e| matches!(e.body, EventBody::ToolCall { .. }))
+    );
+    let reqs = rt.block_on(reqs).unwrap();
+    assert_eq!(reqs.len(), 2);
+    let body = reqs[1].split("\r\n\r\n").nth(1).unwrap_or("");
+    assert!(!body.contains("function_call"), "{body}");
+    assert!(!body.contains("web_search_call"), "{body}");
+    assert!(!body.contains("x_keyword_search"), "{body}");
+}
+
+#[test]
+fn server_tool_display_options_validate() {
+    run_ok(
+        r##"
+        local ui = h.api.ui
+        assert(ui.get_option("text.server_tool") == "◆ {label} · {name}{args} · {status}")
+        assert(ui.get_option("text.server_tool_label") == "server")
+        ui.set_option("text.server_tool", "[{label}] {name} {status}")
+        ui.set_option("text.server_tool_label", "hosted")
+        assert(ui.get_option("text.server_tool_label") == "hosted")
+        ui.set_option("text.server_tool", false)
+        assert(ui.get_option("text.server_tool") == false)
+        assert(not pcall(ui.set_option, "text.server_tool", 3))
+        assert(not pcall(ui.set_option, "text.server_tool_label", false))
+        ui.theme("mine", { server_tool = "#ff9e64" })
+        "##,
+    );
+}

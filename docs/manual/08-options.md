@@ -21,6 +21,8 @@ Clanker has two kinds of knobs:
 | `text.hints` | built in | see [UI text](#ui-text) |
 | `text.badges` | built in | see [UI text](#ui-text) |
 | `text.attachment` | `"{name} · {lines} lines · {size}"` | the attachment chip label |
+| `text.server_tool` | `"◆ {label} · {name}{args} · {status}"` | template for hosted server-side tool calls, or `false` to hide them ([02](02-providers.md#seeing-and-customising-server-side-tool-calls)) |
+| `text.server_tool_label` | `"server"` | the `{label}` marking a tool call as run on the provider's servers |
 | `attach.paste_threshold` | `2000` | a bracketed paste longer than this many characters becomes an attachment (0: never by size) |
 | `attach.paste_lines` | `40` | a bracketed paste with more lines than this becomes an attachment (0: never by lines) |
 | `timeoutlen` | `1000` | ms (0–10000) to wait for the next key of a partial mapping |

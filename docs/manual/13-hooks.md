@@ -51,6 +51,7 @@ configs can define their own events and `emit` them.
 | `post_model_response` | `response, request` | nil keep · table replace |
 | `pre_tool_call` | `call` | nil keep · table replace · `false` / `{ cancel = reason }` cancel |
 | `post_tool_call` | `result, call` | nil keep · string or table replace |
+| `server_tool_call` | `ev` = `{id, name, kind, summary, status, phase, run?}` | nil keep · string or `{ display = "..." }` replace the line · `{ hidden = true }` hide it |
 | `pre_context_assembly` | `info` | nil keep · table replace |
 | `post_context_assembly` | `messages, info` | nil keep · list replace |
 | `on_interrupt` | `info` | nil keep · table (new `content`) · `false` / `{ cancel = true }` suppress |
@@ -139,6 +140,16 @@ h.api.loop.start(function(run)
   assert(evs[4].type == "tool.result" and evs[4].data.original.content == "HI")
 end)
 ```
+
+### `server_tool_call`
+
+Fires for each hosted tool the provider runs on its own servers (Responses
+API `server_tools`, see [02](02-providers.md#seeing-and-customising-server-side-tool-calls)),
+when it starts, when its input arrives and when it finishes (`phase` is
+`start`, `update` or `done`). It cannot cancel anything: the provider already
+ran the tool. Return a string or `{ display = "..." }` to replace the
+transcript line for that update, or `{ hidden = true }` to hide it. Each
+handler's effect is recorded as `hook.fired`.
 
 ### `pre_context_assembly` and `post_context_assembly`
 

@@ -167,10 +167,32 @@ pub struct ChatRequest {
 pub enum StreamEvent {
     Text(String),
     ToolCall(ToolCall),
+    /// A hosted tool the provider runs on its own servers started (or
+    /// reported more about itself). Display only: never a local tool call.
+    ServerToolStart(ServerTool),
+    /// A hosted server-side tool finished. Display only.
+    ServerToolDone(ServerTool),
     Usage {
         input: Option<u64>,
         output: Option<u64>,
     },
+}
+
+/// A hosted (server-side) tool call reported by a Responses stream, e.g.
+/// `web_search`, `x_search` or xAI `x_keyword_search`. Display only: it is
+/// never executed locally and never sent back to the model.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ServerTool {
+    /// The provider's item id (or `idx_<output_index>`).
+    pub id: String,
+    /// Human-friendly name: `web_search`, `x_keyword_search`, ...
+    pub name: String,
+    /// The raw output item type (`web_search_call`, `custom_tool_call`, ...).
+    pub kind: String,
+    /// What it searched for / was given (query, input, arguments), if known.
+    pub summary: String,
+    /// `in_progress`, `completed`, `failed`, ...
+    pub status: String,
 }
 
 pub type EventFn<'a> = dyn FnMut(StreamEvent) + Send + 'a;

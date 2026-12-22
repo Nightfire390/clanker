@@ -168,6 +168,34 @@ pub enum EventBody {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         result: Option<Value>,
     },
+    /// A hosted tool the provider ran on its own servers (Responses API:
+    /// `web_search`, `x_search`, xAI `x_keyword_search`, ...). Display only:
+    /// never executed locally and never sent back to the model. One event
+    /// when it starts (`phase = "start"`) and one or more later ones as it
+    /// reports input or finishes (`phase = "update"` / `"done"`); the
+    /// transcript shows the latest per `id`.
+    #[serde(rename = "server_tool.call")]
+    ServerToolCall {
+        id: String,
+        name: String,
+        /// Raw output item type, e.g. `web_search_call`.
+        #[serde(default)]
+        kind: String,
+        /// Query / input, if the stream reported one.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        summary: String,
+        #[serde(default)]
+        status: String,
+        /// `start`, `update` or `done`.
+        #[serde(default)]
+        phase: String,
+        /// Line set by a `server_tool_call` hook (replaces the template).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        display: Option<String>,
+        /// Hidden by a `server_tool_call` hook.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        hidden: bool,
+    },
     #[serde(rename = "schedule.fired")]
     ScheduleFired {
         schedule_id: String,
@@ -677,6 +705,7 @@ mod tests {
             EventBody::ToolResult { .. } => 9,
             EventBody::ToolCallInterrupted { .. } => 10,
             EventBody::ScheduleFired { .. } => 11,
+            EventBody::ServerToolCall { .. } => 21,
             EventBody::Notice { .. } => 12,
             EventBody::Custom { .. } => 13,
             EventBody::Imported { .. } => 14,
@@ -688,7 +717,7 @@ mod tests {
             EventBody::Error { .. } => 20,
         }
     }
-    const VARIANTS: usize = 21;
+    const VARIANTS: usize = 22;
 
     fn full_fixtures() -> Vec<EventBody> {
         let tricky = "quote \" backslash \\ tab\t newline\n emoji 🦀 nul-ish \u{1}";
@@ -825,6 +854,16 @@ mod tests {
                 source: "hook:on_error".into(),
                 message: tricky.into(),
                 fatal: true,
+            },
+            EventBody::ServerToolCall {
+                id: "ctc_1".into(),
+                name: "x_keyword_search".into(),
+                kind: "custom_tool_call".into(),
+                summary: tricky.into(),
+                status: "completed".into(),
+                phase: "done".into(),
+                display: Some("server x_keyword_search".into()),
+                hidden: true,
             },
             EventBody::Notice {
                 text: tricky.into(),

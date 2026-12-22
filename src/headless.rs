@@ -120,6 +120,12 @@ pub async fn run(mut h: HostHandle, opts: HeadlessOpts) -> i32 {
                             EventBody::ToolCallInterrupted { name, outcome, .. } => eprintln!("[tool interrupted] {name} (outcome {outcome})"),
                             EventBody::ModelInterrupted { .. } => eprintln!("[interrupted]"),
                             EventBody::ModelError { error, .. } => eprintln!("[model error] {error}"),
+                            EventBody::ServerToolCall { name, summary, status, phase, hidden, .. }
+                                if phase == "done" && !hidden =>
+                            {
+                                let args = if summary.is_empty() { String::new() } else { format!(" {summary}") };
+                                eprintln!("[server tool] {name}{args} ({status})")
+                            }
                             EventBody::Notice { text, .. } => eprintln!("[notice] {text}"),
                             EventBody::ScheduleFired { handler, schedule_id, .. } => eprintln!("[schedule] {schedule_id} fired -> {handler}"),
                             _ => {}

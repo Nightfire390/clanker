@@ -39,6 +39,7 @@ read, so nothing is lost.
 | `tool.call` | `call_id`, `name`, `args`, `source`, `original?` (`{name, args}` before a `pre_tool_call` rewrite) | a tool is about to run |
 | `tool.result` | `call_id`, `name`, `content`, `is_error`, `original?` (`{content, is_error}` before a `post_tool_call` rewrite) | it returned |
 | `tool.call.interrupted` | `call_id`, `name`, `outcome` (`unknown`, `not_started` or what was reported), `args`, `result?` (`{content, is_error, data?, reported?}`) | it was cancelled |
+| `server_tool.call` | `id`, `name`, `kind`, `summary?`, `status`, `phase` (`start`, `update`, `done`), `display?`, `hidden?` | a hosted server-side tool started, reported input or finished (display only; never sent to the model) |
 | `schedule.registered` | `schedule_id`, `handler`, `due` (unix ms), `every_ms?`, `args`, `source` (`config` / `model`) | a schedule was added |
 | `schedule.cancelled` | `schedule_id`, `handler`, `by` (`config` / `model`) | a schedule was cancelled |
 | `schedule.fired` | `schedule_id`, `handler`, `late_ms`, `args` | a schedule of this run fired |

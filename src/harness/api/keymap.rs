@@ -57,6 +57,16 @@ pub const OPTIONS: &[(&str, &str, &str)] = &[
         "attachment chip label: `{name}`, `{kind}`, `{lines}`, `{size}`, `{n}` (its number)",
     ),
     (
+        "text.server_tool",
+        "◆ {label} · {name}{args} · {status}",
+        "hosted server-side tool calls in the transcript: a template with `{icon}` (◆), `{label}` (`server`, or `text.server_tool_label`), `{name}`, `{args}` (` (summary)` when known, empty otherwise), `{summary}`, `{status}` and `{kind}`; `false` hides them",
+    ),
+    (
+        "text.server_tool_label",
+        "server",
+        "the `{label}` in `text.server_tool`, marking a tool call as run on the provider's servers",
+    ),
+    (
         "attach.paste_threshold",
         "2000",
         "a bracketed paste longer than this many characters becomes an attachment chip (0: never by size)",
@@ -104,7 +114,7 @@ fn default_value(name: &str) -> Option<Value> {
         "which_key" => json!(true),
         "attach.paste_threshold" => json!(2000),
         "attach.paste_lines" => json!(40),
-        "text.attachment" => json!(o.1),
+        "text.attachment" | "text.server_tool" | "text.server_tool_label" => json!(o.1),
         n if n.starts_with("text.") => Value::Null,
         _ => json!(o.1),
     })
@@ -134,6 +144,15 @@ fn check_option(name: &str, v: &LV) -> Result<Value, String> {
             _ => bad("a non-negative number (0 disables)"),
         },
         "text.attachment" => match v {
+            LV::String(s) => Ok(json!(s.to_string_lossy())),
+            _ => bad("a string"),
+        },
+        "text.server_tool" => match v {
+            LV::String(s) => Ok(json!(s.to_string_lossy())),
+            LV::Boolean(false) => Ok(json!(false)),
+            _ => bad("a template string or false (hide server-side tool calls)"),
+        },
+        "text.server_tool_label" => match v {
             LV::String(s) => Ok(json!(s.to_string_lossy())),
             _ => bad("a string"),
         },

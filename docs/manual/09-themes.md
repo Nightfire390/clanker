@@ -74,6 +74,7 @@ The names are the 16 terminal colours: `black`, `red`, `green`, `yellow`,
 | `assistant` | the model's messages |
 | `system` | notes and system lines |
 | `tool` | tool calls and results |
+| `server_tool` | hosted server-side tool calls (`◆ server · web_search …`); themes without it use the default colour |
 | `error` | errors (also the `error` notification) |
 | `warning` | warnings |
 | `success` | success marks (also `info` notifications, `tools on`) |

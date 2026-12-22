@@ -449,6 +449,67 @@ fn pane_lines(app: &App, id: &str, width: u16) -> (Vec<Line<'static>>, Option<us
     (out, keep)
 }
 
+/// How hosted server-side tool calls are drawn (`text.server_tool`,
+/// `text.server_tool_label`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ServerToolStyle {
+    /// Template, or None to hide them.
+    pub template: Option<String>,
+    pub label: String,
+}
+
+impl Default for ServerToolStyle {
+    fn default() -> Self {
+        Self {
+            template: Some("◆ {label} · {name}{args} · {status}".into()),
+            label: "server".into(),
+        }
+    }
+}
+
+impl ServerToolStyle {
+    pub fn from_options(o: &serde_json::Value) -> Self {
+        let d = Self::default();
+        let template = match &o["text.server_tool"] {
+            serde_json::Value::Bool(false) => None,
+            serde_json::Value::String(s) => Some(s.clone()),
+            _ => d.template,
+        };
+        let label = o["text.server_tool_label"]
+            .as_str()
+            .map(str::to_string)
+            .unwrap_or(d.label);
+        Self { template, label }
+    }
+
+    fn key(&self) -> String {
+        format!("{:?}|{}", self.template, self.label)
+    }
+}
+
+/// Fill a `text.server_tool` template.
+pub fn server_tool_line(
+    tpl: &str,
+    label: &str,
+    name: &str,
+    summary: &str,
+    status: &str,
+    kind: &str,
+) -> String {
+    let args = if summary.is_empty() {
+        String::new()
+    } else {
+        format!(" ({summary})")
+    };
+    tpl.replace("{icon}", "◆")
+        .replace("{label}", label)
+        .replace("{name}", name)
+        .replace("{args}", &args)
+        .replace("{summary}", summary)
+        .replace("{status}", status)
+        .replace("{kind}", kind)
+}
+
 /// Draw a custom pane or float (Lua or transcript) in `r`.
 fn draw_custom(f: &mut Frame, app: &mut App, id: &str, r: Rect) {
     let Some(def) = app.pane_defs.iter().find(|d| d.id == id).cloned() else {
@@ -481,12 +542,13 @@ fn draw_custom(f: &mut Frame, app: &mut App, id: &str, r: Rect) {
     if def.kind == "transcript" {
         let spin = SPINNER[app.spinner % SPINNER.len()];
         let preview = app.settings.tool_preview_lines;
+        let server = ServerToolStyle::from_options(&app.options);
         if let Some(p) = app.embeds.get_mut(id) {
             let empty = vec![Line::from(Span::styled(
                 "  (no messages yet)",
                 Style::new().fg(t.muted),
             ))];
-            draw_chat(f, p, inner, &t, preview, spin, false, &empty);
+            draw_chat(f, p, inner, &t, preview, &server, spin, false, &empty);
         }
         return;
     }
@@ -709,6 +771,7 @@ fn draw_panes(f: &mut Frame, app: &mut App, area: Rect) {
         let focused = i == app.focus;
         let theme = app.theme.clone();
         let preview = app.settings.tool_preview_lines;
+        let server = ServerToolStyle::from_options(&app.options);
         let welcome_lines = welcome(app, areas[i].width as usize);
         let p = &mut app.panes[i];
         let cursor_here = tfocus && focused;
@@ -738,6 +801,7 @@ fn draw_panes(f: &mut Frame, app: &mut App, area: Rect) {
             inner,
             &theme,
             preview,
+            &server,
             spin,
             cursor_here,
             &welcome_lines,
@@ -753,6 +817,7 @@ fn draw_chat(
     inner: Rect,
     theme: &Theme,
     preview: usize,
+    server: &ServerToolStyle,
     spin: &str,
     cursor_here: bool,
     welcome_lines: &[Line<'static>],
@@ -760,7 +825,7 @@ fn draw_chat(
     let width = inner.width.saturating_sub(1).max(10) as usize;
     let has = p.events.iter().any(visible) || p.streaming.is_some();
     let total = if has {
-        layout_pane(p, width, theme, preview, spin);
+        layout_pane(p, width, theme, preview, server, spin);
         p.cache.as_ref().expect("cache").out.len() + p.stream.len()
     } else {
         p.stream = Out::default();
@@ -975,6 +1040,7 @@ fn visible(e: &Event) -> bool {
             | EventBody::ToolResult { .. }
             | EventBody::ToolCallInterrupted { .. }
             | EventBody::Notice { .. }
+            | EventBody::ServerToolCall { .. }
             | EventBody::ScheduleFired { .. }
     )
 }
@@ -1038,10 +1104,18 @@ pub struct PaneCache {
 }
 
 /// Lay out a pane's transcript (cached) and its in-flight streaming part.
-pub fn layout_pane(p: &mut Pane, width: usize, t: &Theme, preview: usize, spin: &str) {
+pub fn layout_pane(
+    p: &mut Pane,
+    width: usize,
+    t: &Theme,
+    preview: usize,
+    server: &ServerToolStyle,
+    spin: &str,
+) {
     let n = p.events.len();
     let last_seq = p.events.last().map(|e| e.seq);
-    let same = |c: &PaneCache| c.width == width && c.theme == t.name;
+    let key = format!("{}|{}", t.name, server.key());
+    let same = |c: &PaneCache| c.width == width && c.theme == key;
     match &mut p.cache {
         Some(c) if same(c) && c.events == n && c.last_seq == last_seq => {}
         // Events were appended: render only the new ones.
@@ -1049,11 +1123,15 @@ pub fn layout_pane(p: &mut Pane, width: usize, t: &Theme, preview: usize, spin: 
             if same(c)
                 && c.events < n
                 && c.events > 0
-                && Some(p.events[c.events - 1].seq) == c.last_seq =>
+                && Some(p.events[c.events - 1].seq) == c.last_seq
+                // A later server tool update replaces an earlier line.
+                && !p.events[c.events..]
+                    .iter()
+                    .any(|e| matches!(e.body, EventBody::ServerToolCall { .. })) =>
         {
             for (i, e) in p.events.iter().enumerate().skip(c.events) {
                 c.out.msg = i;
-                render_event(e, width, t, preview, &mut c.out);
+                render_event(e, i, &p.events, width, t, preview, server, &mut c.out);
             }
             c.events = n;
             c.last_seq = last_seq;
@@ -1062,13 +1140,13 @@ pub fn layout_pane(p: &mut Pane, width: usize, t: &Theme, preview: usize, spin: 
             let mut out = Out::default();
             for (i, e) in p.events.iter().enumerate() {
                 out.msg = i;
-                render_event(e, width, t, preview, &mut out);
+                render_event(e, i, &p.events, width, t, preview, server, &mut out);
             }
             p.cache = Some(PaneCache {
                 width,
                 events: n,
                 last_seq,
-                theme: t.name.clone(),
+                theme: key.clone(),
                 out,
             });
         }
@@ -1100,7 +1178,17 @@ fn header_line(icon: &str, label: &str, color: Color, extra: Option<Span<'static
     out.push(Line::from(spans), chrome, RowKind::Header);
 }
 
-fn render_event(e: &Event, width: usize, t: &Theme, preview: usize, out: &mut Out) {
+#[allow(clippy::too_many_arguments)]
+fn render_event(
+    e: &Event,
+    i: usize,
+    events: &[Event],
+    width: usize,
+    t: &Theme,
+    preview: usize,
+    server: &ServerToolStyle,
+    out: &mut Out,
+) {
     match &e.body {
         EventBody::UserMessage {
             text,
@@ -1279,6 +1367,52 @@ fn render_event(e: &Event, width: usize, t: &Theme, preview: usize, out: &mut Ou
                 RowKind::Meta,
                 out,
             );
+            out.blank();
+        }
+        EventBody::ServerToolCall {
+            id,
+            name,
+            kind,
+            summary,
+            status,
+            display,
+            hidden,
+            ..
+        } => {
+            // Only the latest event of each hosted call is drawn.
+            let superseded = events[i + 1..].iter().any(
+                |x| matches!(&x.body, EventBody::ServerToolCall { id: other, .. } if other == id),
+            );
+            let Some(tpl) = server.template.as_deref() else {
+                return;
+            };
+            if superseded || *hidden {
+                return;
+            }
+            let line = match display {
+                Some(d) => d.clone(),
+                None => server_tool_line(tpl, &server.label, name, summary, status, kind),
+            };
+            let failed = matches!(status.as_str(), "failed" | "incomplete" | "interrupted");
+            let color = if failed { t.error } else { t.server_tool };
+            let running = status == "in_progress" || status == "searching";
+            let mut tmp = Out::default();
+            plain_lines(
+                &line,
+                width,
+                Style::new().fg(color).add_modifier(if running {
+                    Modifier::ITALIC
+                } else {
+                    Modifier::empty()
+                }),
+                "  ",
+                RowKind::Tool,
+                &mut tmp,
+            );
+            for (l, r) in tmp.lines.into_iter().zip(tmp.rows) {
+                out.lines.push(l);
+                out.rows.push(Row { msg: out.msg, ..r });
+            }
             out.blank();
         }
         EventBody::Notice { text, level } => {

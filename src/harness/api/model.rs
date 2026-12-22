@@ -15,7 +15,7 @@ use crate::harness::events::{EventBody, ToolCallRec, Usage};
 use crate::harness::front::{FrontEvent, RunStatus};
 use crate::harness::host::{Host, RunRt, cancellable, current_task};
 use crate::harness::vm::{HarnessConfig, ctx, opt, rt_err, to_json, to_lua};
-use crate::provider::{ChatRequest, StreamEvent, ToolSpec, build_provider_with_auth};
+use crate::provider::{ChatRequest, ServerTool, StreamEvent, ToolSpec, build_provider_with_auth};
 use mlua::{Lua, Table, Value as LV};
 use serde_json::{Value, json};
 use std::rc::Rc;
@@ -151,6 +151,116 @@ fn flush_deltas(host: &Host, run: Option<&Rc<RunRt>>, buf: &std::sync::Mutex<Str
     }
 }
 
+/// One hosted server-side tool update from the stream (display only).
+#[derive(Debug, Clone)]
+struct ServerToolUpdate {
+    tool: ServerTool,
+    done: bool,
+}
+
+type ServerQueue = std::sync::Arc<std::sync::Mutex<Vec<ServerToolUpdate>>>;
+
+/// Record queued hosted server tool updates as display-only
+/// `server_tool.call` events (after the `server_tool_call` hook), and
+/// remember the latest state of each call.
+async fn drain_server_tools(
+    lua: &Lua,
+    host: &Rc<Host>,
+    run: Option<&Rc<RunRt>>,
+    queue: &ServerQueue,
+    latest: &mut Vec<(ServerTool, bool)>,
+) -> mlua::Result<()> {
+    let items: Vec<ServerToolUpdate> = match queue.lock() {
+        Ok(mut q) => std::mem::take(&mut *q),
+        Err(_) => vec![],
+    };
+    for it in items {
+        let phase = if it.done {
+            "done"
+        } else if latest.iter().any(|(t, _)| t.id == it.tool.id) {
+            "update"
+        } else {
+            "start"
+        };
+        match latest.iter_mut().find(|(t, _)| t.id == it.tool.id) {
+            Some(slot) => *slot = (it.tool.clone(), it.done),
+            None => latest.push((it.tool.clone(), it.done)),
+        }
+        record_server_tool(lua, host, run, &it.tool, phase).await?;
+    }
+    Ok(())
+}
+
+async fn record_server_tool(
+    lua: &Lua,
+    host: &Rc<Host>,
+    run: Option<&Rc<RunRt>>,
+    tool: &ServerTool,
+    phase: &str,
+) -> mlua::Result<()> {
+    let mut display: Option<String> = None;
+    let mut hidden = false;
+    if crate::harness::api::hook::has(&ctx(lua)?.1, "server_tool_call") {
+        let t = lua.create_table()?;
+        t.set("id", tool.id.clone())?;
+        t.set("name", tool.name.clone())?;
+        t.set("kind", tool.kind.clone())?;
+        t.set("summary", tool.summary.clone())?;
+        t.set("status", tool.status.clone())?;
+        t.set("phase", phase)?;
+        if let Some(r) = run {
+            t.set("run", r.id.clone())?;
+        }
+        let res = transform(
+            lua,
+            HookPoint {
+                event: "server_tool_call",
+                allow_cancel: false,
+                run,
+                ident: &["id", "name", "phase"],
+                full: &["display"],
+            },
+            LV::Table(t),
+            LV::Nil,
+        )
+        .await?;
+        if let Outcome::Keep(LV::Table(t)) = res {
+            display = t
+                .get::<Option<String>>("display")
+                .ok()
+                .flatten()
+                .filter(|d| !d.is_empty());
+            hidden = t
+                .get::<Option<bool>>("hidden")
+                .ok()
+                .flatten()
+                .unwrap_or(false);
+        } else if let Outcome::Keep(LV::String(s)) = res {
+            let s = s.to_string_lossy();
+            if !s.is_empty() {
+                display = Some(s);
+            }
+        }
+    }
+    if let Some(r) = run {
+        append(
+            host,
+            r,
+            EventBody::ServerToolCall {
+                id: tool.id.clone(),
+                name: tool.name.clone(),
+                kind: tool.kind.clone(),
+                summary: tool.summary.clone(),
+                status: tool.status.clone(),
+                phase: phase.to_string(),
+                display,
+                hidden,
+            },
+        )?;
+    }
+    Ok(())
+}
+
 async fn request(lua: Lua, o: Table) -> mlua::Result<Table> {
     let (host, reg) = ctx(&lua)?;
     let run0 = opt_run(&host, &o)?;
@@ -257,8 +367,20 @@ async fn request(lua: Lua, o: Table) -> mlua::Result<Table> {
     let dbuf = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
     let dfull = std::sync::Arc::new(tokio::sync::Notify::new());
     let dchars = cfg.record.delta_chars.max(1);
+    // Hosted server-side tool updates, drained by the pump below.
+    let squeue: ServerQueue = Default::default();
+    let snotify = std::sync::Arc::new(tokio::sync::Notify::new());
+    let mut server_latest: Vec<(ServerTool, bool)> = Vec::new();
+    let mut server_err: Option<mlua::Error> = None;
     let res = {
         let (b2, n2) = (dbuf.clone(), dfull.clone());
+        let (q2, sn2) = (squeue.clone(), snotify.clone());
+        let push_server = move |tool: ServerTool, done: bool| {
+            if let Ok(mut q) = q2.lock() {
+                q.push(ServerToolUpdate { tool, done });
+            }
+            sn2.notify_one();
+        };
         let mut on = |e: StreamEvent| match e {
             StreamEvent::Text(t) => {
                 if let Some(id) = &run_id {
@@ -278,26 +400,43 @@ async fn request(lua: Lua, o: Table) -> mlua::Result<Table> {
                 text.push_str(&t);
             }
             StreamEvent::ToolCall(c) => calls.push(c),
+            StreamEvent::ServerToolStart(t) => push_server(t, false),
+            StreamEvent::ServerToolDone(t) => push_server(t, true),
             StreamEvent::Usage { input, output } => {
                 u_in = input.or(u_in);
                 u_out = output.or(u_out);
             }
         };
         let stream = provider.stream(&req, &mut on);
-        let every = std::time::Duration::from_millis(cfg.record.delta_ms.max(10));
+        let every = std::time::Duration::from_millis(if record {
+            cfg.record.delta_ms.max(10)
+        } else {
+            50
+        });
+        // Server tool events are recorded between stream polls, so they show
+        // up live; a hook error is kept and raised after the stream.
         let pumped = async {
             let mut stream = std::pin::pin!(stream);
-            if !record {
-                return stream.await;
-            }
             let mut tick = tokio::time::interval(every);
             tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             tick.tick().await;
             loop {
                 tokio::select! {
                     r = &mut stream => return r,
-                    _ = tick.tick() => flush_deltas(&host, run.as_ref(), &dbuf),
-                    _ = dfull.notified() => flush_deltas(&host, run.as_ref(), &dbuf),
+                    _ = tick.tick() => {
+                        if record {
+                            flush_deltas(&host, run.as_ref(), &dbuf);
+                        }
+                        if let Err(e) = drain_server_tools(&lua, &host, run.as_ref(), &squeue, &mut server_latest).await {
+                            server_err.get_or_insert(e);
+                        }
+                    }
+                    _ = dfull.notified(), if record => flush_deltas(&host, run.as_ref(), &dbuf),
+                    _ = snotify.notified() => {
+                        if let Err(e) = drain_server_tools(&lua, &host, run.as_ref(), &squeue, &mut server_latest).await {
+                            server_err.get_or_insert(e);
+                        }
+                    }
                 }
             }
         };
@@ -308,6 +447,24 @@ async fn request(lua: Lua, o: Table) -> mlua::Result<Table> {
     };
     if record {
         flush_deltas(&host, run.as_ref(), &dbuf);
+    }
+    drain_server_tools(&lua, &host, run.as_ref(), &squeue, &mut server_latest).await?;
+    // Calls that never finished (cancelled or failed stream) are closed as
+    // interrupted so the transcript does not keep showing them as running.
+    let unfinished = !matches!(res, Some(Ok(())));
+    if unfinished {
+        for (tool, done) in server_latest.iter_mut() {
+            if !*done {
+                *done = true;
+                let mut t = tool.clone();
+                t.status = "interrupted".into();
+                record_server_tool(&lua, &host, run.as_ref(), &t, "done").await?;
+                *tool = t;
+            }
+        }
+    }
+    if let Some(e) = server_err {
+        return Err(e);
     }
     let out = lua.create_table()?;
     out.set("provider", pname.clone())?;
@@ -323,6 +480,17 @@ async fn request(lua: Lua, o: Table) -> mlua::Result<Table> {
     out.set("text", text.clone())?;
     let calls_t = lua.create_table()?;
     out.set("tool_calls", calls_t.clone())?;
+    let st = lua.create_table()?;
+    for (i, (t, _)) in server_latest.iter().enumerate() {
+        let e = lua.create_table()?;
+        e.set("id", t.id.clone())?;
+        e.set("name", t.name.clone())?;
+        e.set("kind", t.kind.clone())?;
+        e.set("summary", t.summary.clone())?;
+        e.set("status", t.status.clone())?;
+        st.set(i + 1, e)?;
+    }
+    out.set("server_tool_calls", st)?;
     let mut recs = Vec::new();
     match res {
         None => {

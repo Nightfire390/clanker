@@ -237,6 +237,39 @@ pub fn transcript(events: &[Event]) -> String {
                 "!! {}error in {source}: {message}\n",
                 if *fatal { "fatal " } else { "" }
             ),
+            EventBody::ServerToolCall {
+                id,
+                name,
+                summary,
+                status,
+                phase,
+                display,
+                hidden,
+                ..
+            } => {
+                // Only the latest state of each hosted call is printed.
+                let _ = phase;
+                let later = events.iter().any(|x| {
+                    x.seq > e.seq
+                        && matches!(&x.body, EventBody::ServerToolCall { id: i, .. } if i == id)
+                });
+                if later || *hidden {
+                    Ok(())
+                } else {
+                    let line = match display {
+                        Some(d) => d.clone(),
+                        None => {
+                            let args = if summary.is_empty() {
+                                String::new()
+                            } else {
+                                format!(" ({summary})")
+                            };
+                            format!("◆ server · {name}{args} · {status}")
+                        }
+                    };
+                    writeln!(o, "   {line}\n")
+                }
+            }
             EventBody::Notice { text, level } => writeln!(o, "   • [{level}] {text}\n"),
             EventBody::Custom { name, data } => writeln!(o, "   [custom {name}: {data}]"),
             EventBody::Imported { from, id } => writeln!(o, "-- imported from {from} {id}\n"),

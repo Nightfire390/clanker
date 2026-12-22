@@ -18,6 +18,10 @@ With the default layout the screen has four parts, top to bottom:
 Messages are rendered as Markdown (headings, lists, emphasis, quotes, tables,
 fenced code in a box with its language). Tool calls show as `↳ name args`
 with the first `ui.tool_preview_lines` lines of the result (default 6).
+Hosted tools that the provider ran on its own servers (`web_search`,
+`x_search`, xAI `x_keyword_search`, ...) show as `◆ server · name (query) ·
+status` in the `server_tool` colour, separate from local tool calls; see
+[Seeing and customising server-side tool calls](02-providers.md#seeing-and-customising-server-side-tool-calls).
 Notes from the config (`run:note`) appear as dimmed lines.
 
 Layouts can rearrange, hide or add to all of this

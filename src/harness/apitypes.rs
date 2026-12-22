@@ -16,6 +16,10 @@ pub const ALIASES: &[(&str, &str)] = &[
         "{ id: string, name: string, arguments: JsonTable, signature: string? }",
     ),
     (
+        "ServerToolCall",
+        "{ id: string, name: string, kind: string, summary: string, status: string }",
+    ),
+    (
         "MessageAttachment",
         "{ kind: string, name: string, content: string, lines: number, size: number }",
     ),
@@ -29,7 +33,7 @@ pub const ALIASES: &[(&str, &str)] = &[
     ),
     (
         "ModelResult",
-        "{ text: string, tool_calls: { ToolCall }, provider: string?, model: string?, usage: Usage?, error: string?, interrupted: boolean?, cancelled: boolean?, stopped: boolean? }",
+        "{ text: string, tool_calls: { ToolCall }, server_tool_calls: { ServerToolCall }?, provider: string?, model: string?, usage: Usage?, error: string?, interrupted: boolean?, cancelled: boolean?, stopped: boolean? }",
     ),
     (
         "AuthStatus",

@@ -9,8 +9,8 @@
 //!   (requires `unofficial = true`, host-pinned to `https://cli-chat-proxy.grok.com/v1/responses`).
 
 use super::{
-    ChatMessage, ChatRequest, Endpoint, EventFn, Provider, Role, StreamEvent, ToolCall, read_sse,
-    send_checked, synth_call_id,
+    ChatMessage, ChatRequest, Endpoint, EventFn, Provider, Role, ServerTool, StreamEvent, ToolCall,
+    read_sse, send_checked, synth_call_id,
 };
 use crate::auth::{AuthManager, OAuthProvider, oauth_http_client, redact_secrets};
 use crate::config::ProviderAuth;
@@ -159,6 +159,109 @@ fn is_hosted_item(kind: &str) -> bool {
     )
 }
 
+/// The display name of a hosted item: `item.name` for named items
+/// (`custom_tool_call`, `mcp_call`), otherwise the item type without `_call`.
+fn hosted_name(item: &Value) -> String {
+    let kind = item.get("type").and_then(Value::as_str).unwrap_or("");
+    if let Some(n) = item
+        .get("name")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+    {
+        return n.to_string();
+    }
+    match kind.strip_suffix("_call") {
+        Some(base) if !base.is_empty() => base.to_string(),
+        _ if kind.is_empty() => "server_tool".to_string(),
+        _ => kind.to_string(),
+    }
+}
+
+fn clip(s: &str) -> String {
+    let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    if s.chars().count() > 300 {
+        let mut t: String = s.chars().take(299).collect();
+        t.push('…');
+        t
+    } else {
+        s
+    }
+}
+
+fn scalar(v: &Value) -> Option<String> {
+    match v {
+        Value::String(s) if !s.trim().is_empty() => Some(s.clone()),
+        Value::Number(_) | Value::Bool(_) => Some(v.to_string()),
+        _ => None,
+    }
+}
+
+/// A short description of what a hosted tool was asked to do, from the
+/// fields providers put on the item: `action.query` / `action.queries` /
+/// `action.url`, `queries`, `query`, `input`, `arguments`, `code`.
+fn hosted_summary(item: &Value) -> String {
+    if let Some(a) = item.get("action").filter(|a| !a.is_null()) {
+        if let Some(q) = a.get("query").and_then(scalar) {
+            return clip(&q);
+        }
+        if let Some(qs) = a.get("queries").and_then(Value::as_array) {
+            let list: Vec<String> = qs.iter().filter_map(scalar).collect();
+            if !list.is_empty() {
+                return clip(&list.join(", "));
+            }
+        }
+        if let Some(u) = a.get("url").and_then(scalar) {
+            return clip(&u);
+        }
+        if let Some(t) = a.get("type").and_then(scalar) {
+            return clip(&t);
+        }
+        if let Some(s) = scalar(a) {
+            return clip(&s);
+        }
+    }
+    if let Some(qs) = item.get("queries").and_then(Value::as_array) {
+        let list: Vec<String> = qs.iter().filter_map(scalar).collect();
+        if !list.is_empty() {
+            return clip(&list.join(", "));
+        }
+    }
+    for k in ["query", "input", "arguments", "code"] {
+        if let Some(v) = item.get(k) {
+            if let Some(s) = scalar(v) {
+                return clip(&s);
+            }
+            if v.is_object() && v.as_object().is_some_and(|o| !o.is_empty()) {
+                return clip(&v.to_string());
+            }
+        }
+    }
+    String::new()
+}
+
+fn hosted_status(item: &Value, done: bool) -> String {
+    if let Some(s) = item.get("status").and_then(Value::as_str) {
+        if !s.is_empty() {
+            return s.to_string();
+        }
+    }
+    if item.get("error").is_some_and(|e| !e.is_null()) {
+        return "failed".into();
+    }
+    if done { "completed" } else { "in_progress" }.into()
+}
+
+/// What the stream has said about one hosted item so far.
+#[derive(Debug, Default, Clone)]
+struct HostedCall {
+    tool: ServerTool,
+    started: bool,
+    finished: bool,
+    /// Latest partial input from `custom_tool_call_input.delta`.
+    partial_input: String,
+}
+
 #[derive(Debug, Default)]
 struct PendingCall {
     call_id: String,
@@ -176,6 +279,11 @@ pub struct ResponsesStreamState {
     /// as client tool calls.
     hosted_items: std::collections::BTreeSet<String>,
     hosted_indexes: std::collections::BTreeSet<u64>,
+    /// Hosted items in arrival order, for display-only server tool events.
+    hosted: Vec<(String, HostedCall)>,
+    /// output_index -> hosted key, so input events that only carry the
+    /// index still find their item.
+    hosted_key_by_index: BTreeMap<u64, String>,
     pub completed: bool,
 }
 
@@ -211,6 +319,148 @@ impl ResponsesStreamState {
         false
     }
 
+    fn hosted_key(v: &Value, item: Option<&Value>) -> String {
+        if let Some(id) = item
+            .and_then(|i| i.get("id"))
+            .or_else(|| v.get("item_id"))
+            .and_then(Value::as_str)
+        {
+            return id.to_string();
+        }
+        format!(
+            "idx_{}",
+            v.get("output_index").and_then(Value::as_u64).unwrap_or(0)
+        )
+    }
+
+    fn hosted_entry(&mut self, key: &str) -> &mut HostedCall {
+        if let Some(i) = self.hosted.iter().position(|(k, _)| k == key) {
+            return &mut self.hosted[i].1;
+        }
+        self.hosted.push((key.to_string(), HostedCall::default()));
+        &mut self.hosted.last_mut().expect("just pushed").1
+    }
+
+    /// Record a hosted item from `output_item.added` / `output_item.done`
+    /// and emit the display-only server tool event.
+    fn hosted_item_event(
+        &mut self,
+        v: &Value,
+        item: &Value,
+        done: bool,
+        on: &mut dyn FnMut(StreamEvent),
+    ) {
+        let kind = item.get("type").and_then(Value::as_str).unwrap_or("");
+        if !is_hosted_item(kind) {
+            return;
+        }
+        let key = Self::hosted_key(v, Some(item));
+        if let Some(idx) = v.get("output_index").and_then(Value::as_u64) {
+            self.hosted_key_by_index
+                .entry(idx)
+                .or_insert_with(|| key.clone());
+        }
+        let name = hosted_name(item);
+        let summary = hosted_summary(item);
+        let status = hosted_status(item, done);
+        let h = self.hosted_entry(&key);
+        if h.tool.id.is_empty() {
+            h.tool.id = key.clone();
+        }
+        h.tool.kind = kind.to_string();
+        // A done item may rename a custom tool; keep the latest non-empty name.
+        let named = item
+            .get("name")
+            .and_then(Value::as_str)
+            .is_some_and(|n| !n.trim().is_empty());
+        if h.tool.name.is_empty() || named {
+            h.tool.name = name;
+        }
+        if !summary.is_empty() {
+            h.tool.summary = summary;
+        } else if h.tool.summary.is_empty() && !h.partial_input.trim().is_empty() {
+            h.tool.summary = clip(&h.partial_input);
+        }
+        h.tool.status = status;
+        if done {
+            if h.finished {
+                return;
+            }
+            h.finished = true;
+            on(StreamEvent::ServerToolDone(h.tool.clone()));
+        } else if !h.started && !h.finished {
+            h.started = true;
+            on(StreamEvent::ServerToolStart(h.tool.clone()));
+        }
+    }
+
+    /// Input streamed for a hosted `custom_tool_call` (display only).
+    fn hosted_input_event(&mut self, v: &Value, done: bool, on: &mut dyn FnMut(StreamEvent)) {
+        let key = Self::hosted_key(v, None);
+        let Some(i) = self.hosted.iter().position(|(k, _)| *k == key) else {
+            // Only by output index.
+            let Some(idx) = v.get("output_index").and_then(Value::as_u64) else {
+                return;
+            };
+            let k2 = self
+                .hosted_key_by_index
+                .get(&idx)
+                .cloned()
+                .unwrap_or_else(|| format!("idx_{idx}"));
+            let Some(i) = self.hosted.iter().position(|(k, _)| *k == k2) else {
+                return;
+            };
+            return self.hosted_input_at(i, v, done, on);
+        };
+        self.hosted_input_at(i, v, done, on);
+    }
+
+    fn hosted_input_at(
+        &mut self,
+        i: usize,
+        v: &Value,
+        done: bool,
+        on: &mut dyn FnMut(StreamEvent),
+    ) {
+        let h = &mut self.hosted[i].1;
+        if done {
+            if let Some(input) = v.get("input").and_then(Value::as_str) {
+                h.partial_input = input.to_string();
+            }
+        } else if let Some(d) = v.get("delta").and_then(Value::as_str) {
+            h.partial_input.push_str(d);
+        }
+        if !done || h.finished || !h.started {
+            return;
+        }
+        let summary = clip(&h.partial_input);
+        if summary.is_empty() || summary == h.tool.summary {
+            return;
+        }
+        h.tool.summary = summary;
+        on(StreamEvent::ServerToolStart(h.tool.clone()));
+    }
+
+    /// Hosted items that never got `output_item.done` before the stream
+    /// ended: finish them for display (`completed` if the response
+    /// completed, otherwise left `in_progress`, shown as unfinished).
+    fn finish_hosted(&mut self, on: &mut dyn FnMut(StreamEvent)) {
+        let completed = self.completed;
+        for (_, h) in self.hosted.iter_mut() {
+            if h.finished || !h.started {
+                continue;
+            }
+            h.finished = true;
+            if completed && h.tool.status == "in_progress" {
+                h.tool.status = "completed".into();
+            }
+            if h.tool.summary.is_empty() && !h.partial_input.trim().is_empty() {
+                h.tool.summary = clip(&h.partial_input);
+            }
+            on(StreamEvent::ServerToolDone(h.tool.clone()));
+        }
+    }
+
     pub fn handle_event(
         &mut self,
         event_name: &str,
@@ -244,6 +494,7 @@ impl ResponsesStreamState {
             "response.output_item.added" => {
                 if let Some(item) = v.get("item") {
                     self.note_hosted_item(&v, item);
+                    self.hosted_item_event(&v, item, false, on);
                     if item.get("type").and_then(Value::as_str) == Some("function_call") {
                         let item_id = item
                             .get("id")
@@ -331,6 +582,7 @@ impl ResponsesStreamState {
             "response.output_item.done" => {
                 if let Some(item) = v.get("item") {
                     self.note_hosted_item(&v, item);
+                    self.hosted_item_event(&v, item, true, on);
                     if item.get("type").and_then(Value::as_str) == Some("function_call") {
                         let key = item
                             .get("id")
@@ -378,6 +630,16 @@ impl ResponsesStreamState {
                     }
                 }
             }
+            "response.custom_tool_call_input.delta" => {
+                if self.is_hosted_event(&v) {
+                    self.hosted_input_event(&v, false, on);
+                }
+            }
+            "response.custom_tool_call_input.done" => {
+                if self.is_hosted_event(&v) {
+                    self.hosted_input_event(&v, true, on);
+                }
+            }
             "response.completed" => {
                 self.completed = true;
                 if let Some(u) = v.get("response").and_then(|r| r.get("usage")) {
@@ -422,6 +684,7 @@ impl ResponsesStreamState {
     }
 
     pub fn finish(&mut self, on: &mut dyn FnMut(StreamEvent)) {
+        self.finish_hosted(on);
         for (_, c) in std::mem::take(&mut self.calls_by_item) {
             if c.emitted || c.name.is_empty() {
                 continue;
@@ -639,6 +902,7 @@ mod tests {
             StreamEvent::Text(t) => text.push_str(&t),
             StreamEvent::ToolCall(c) => calls.push(c),
             StreamEvent::Usage { input, output } => usage = (input, output),
+            StreamEvent::ServerToolStart(_) | StreamEvent::ServerToolDone(_) => {}
         })
         .await
         .unwrap();
@@ -907,5 +1171,108 @@ mod tests {
                 .iter()
                 .any(|e| matches!(e, StreamEvent::Text(t) if t == "done"))
         );
+    }
+
+    fn server_events(events: &[StreamEvent]) -> Vec<(&'static str, ServerTool)> {
+        events
+            .iter()
+            .filter_map(|e| match e {
+                StreamEvent::ServerToolStart(t) => Some(("start", t.clone())),
+                StreamEvent::ServerToolDone(t) => Some(("done", t.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn sse_reports_hosted_web_search_as_display_only_server_tool() {
+        let (events, _) = run_sse(&[
+            r#"{"type":"response.output_item.added","output_index":0,"item":{"id":"ws_1","type":"web_search_call","status":"in_progress"}}"#,
+            r#"{"type":"response.web_search_call.searching","output_index":0,"item_id":"ws_1"}"#,
+            r#"{"type":"response.output_item.done","output_index":0,"item":{"id":"ws_1","type":"web_search_call","status":"completed","action":{"type":"search","query":"rust ratatui"}}}"#,
+            r#"{"type":"response.output_text.delta","delta":"hi"}"#,
+            r#"{"type":"response.completed","response":{}}"#,
+        ]);
+        let s = server_events(&events);
+        assert_eq!(s.len(), 2, "{events:?}");
+        assert_eq!(s[0].0, "start");
+        assert_eq!(s[0].1.name, "web_search");
+        assert_eq!(s[0].1.kind, "web_search_call");
+        assert_eq!(s[0].1.status, "in_progress");
+        assert_eq!(s[0].1.id, "ws_1");
+        assert_eq!(s[1].0, "done");
+        assert_eq!(s[1].1.name, "web_search");
+        assert_eq!(s[1].1.summary, "rust ratatui");
+        assert_eq!(s[1].1.status, "completed");
+        assert!(!events.iter().any(|e| matches!(e, StreamEvent::ToolCall(_))));
+    }
+
+    #[test]
+    fn sse_reports_x_search_and_custom_tool_calls_by_name() {
+        let (events, _) = run_sse(&[
+            r#"{"type":"response.output_item.added","output_index":0,"item":{"id":"xs_1","type":"x_search_call","status":"in_progress"}}"#,
+            r#"{"type":"response.output_item.done","output_index":0,"item":{"id":"xs_1","type":"x_search_call","status":"completed"}}"#,
+            r#"{"type":"response.output_item.added","output_index":1,"item":{"id":"ctc_1","type":"custom_tool_call","name":"x_keyword_search","input":""}}"#,
+            r#"{"type":"response.custom_tool_call_input.delta","output_index":1,"item_id":"ctc_1","delta":"{\"query\":"}"#,
+            r#"{"type":"response.custom_tool_call_input.done","output_index":1,"item_id":"ctc_1","input":"{\"query\":\"rust\"}"}"#,
+            r#"{"type":"response.output_item.done","output_index":1,"item":{"id":"ctc_1","type":"custom_tool_call","name":"x_keyword_search","input":"{\"query\":\"rust\"}","status":"completed"}}"#,
+            r#"{"type":"response.output_item.added","output_index":2,"item":{"id":"fs_1","type":"file_search_call","queries":["a","b"]}}"#,
+            r#"{"type":"response.output_item.done","output_index":2,"item":{"id":"fs_1","type":"file_search_call","queries":["a","b"],"status":"failed"}}"#,
+            r#"{"type":"response.completed","response":{}}"#,
+        ]);
+        let s = server_events(&events);
+        let brief: Vec<(&str, &str, &str, &str)> = s
+            .iter()
+            .map(|(p, t)| (*p, t.name.as_str(), t.summary.as_str(), t.status.as_str()))
+            .collect();
+        assert_eq!(
+            brief,
+            vec![
+                ("start", "x_search", "", "in_progress"),
+                ("done", "x_search", "", "completed"),
+                ("start", "x_keyword_search", "", "in_progress"),
+                (
+                    "start",
+                    "x_keyword_search",
+                    "{\"query\":\"rust\"}",
+                    "in_progress"
+                ),
+                (
+                    "done",
+                    "x_keyword_search",
+                    "{\"query\":\"rust\"}",
+                    "completed"
+                ),
+                ("start", "file_search", "a, b", "in_progress"),
+                ("done", "file_search", "a, b", "failed"),
+            ],
+            "{events:?}"
+        );
+        assert!(!events.iter().any(|e| matches!(e, StreamEvent::ToolCall(_))));
+    }
+
+    #[test]
+    fn sse_finishes_hosted_items_without_done_and_keeps_client_calls_separate() {
+        let (events, _) = run_sse(&[
+            r#"{"type":"response.output_item.added","output_index":0,"item":{"id":"mcp_1","type":"mcp_call","name":"lookup","server_label":"docs","arguments":"{\"q\":1}"}}"#,
+            r#"{"type":"response.output_item.added","output_index":1,"item":{"id":"fc_1","type":"function_call","call_id":"call_1","name":"fetch_url","arguments":"{}"}}"#,
+            r#"{"type":"response.output_item.done","output_index":1,"item":{"id":"fc_1","type":"function_call","call_id":"call_1","name":"fetch_url","arguments":"{}"}}"#,
+            r#"{"type":"response.completed","response":{}}"#,
+        ]);
+        let s = server_events(&events);
+        assert_eq!(s.len(), 2, "{events:?}");
+        assert_eq!(
+            (s[1].0, s[1].1.name.as_str(), s[1].1.status.as_str()),
+            ("done", "lookup", "completed")
+        );
+        assert_eq!(s[1].1.summary, "{\"q\":1}");
+        let calls: Vec<&str> = events
+            .iter()
+            .filter_map(|e| match e {
+                StreamEvent::ToolCall(c) => Some(c.name.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(calls, vec!["fetch_url"]);
     }
 }

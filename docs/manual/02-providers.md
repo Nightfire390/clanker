@@ -319,6 +319,63 @@ assert(h.api.config.get("providers.grok.server_tools")[2] == "web_search")
 - Whether a hosted tool is available depends on the provider, the model and
   your plan or account; the provider reports an error if it is not.
 
+#### Seeing and customising server-side tool calls
+
+When the provider actually runs a hosted tool, the stream says so
+(`response.output_item.added` / `response.output_item.done` for items such as
+`web_search_call`, `x_search_call`, or xAI `custom_tool_call` items named
+`x_keyword_search`). Clanker records each one as a display-only
+`server_tool.call` event and shows it in the transcript as soon as it starts,
+then updates the same line when it finishes:
+
+```text
+  ◆ server · web_search (rust news) · completed
+  ◆ server · x_keyword_search ({"query":"rust"}) · in_progress
+```
+
+These lines use the `server_tool` theme role (light blue by default, orange in
+the built-in dark themes), not the `tool` role of local Lua/MCP tool calls
+(`⚙ name(...)`), and the `server` label marks them as run on the provider's
+servers. A call still running is shown in italics with `in_progress`; a
+`failed` or `interrupted` call uses the `error` colour. With
+`glyphs = "ascii"` the ◆ becomes `*`.
+
+They are display only: Clanker never runs anything locally for them, they
+never appear in `response.tool_calls`, and they are never sent back to the
+model as `function_call` / `function_call_output` items on later turns.
+
+Customise them from Lua:
+
+- **Colour.** Set the `server_tool` role in a theme. Themes that do not
+  define it inherit the default colour.
+- **Label and layout.** `text.server_tool` is a template (default
+  `◆ {label} · {name}{args} · {status}`) with `{icon}` (◆), `{label}`,
+  `{name}`, `{args}` (` (summary)` when the stream reported a query or
+  input, otherwise empty), `{summary}`, `{status}` and `{kind}` (the raw
+  item type, e.g. `custom_tool_call`). `text.server_tool_label` sets
+  `{label}` (default `server`). `text.server_tool = false` hides
+  server-side tool calls.
+- **Per call.** The `server_tool_call` hook receives
+  `{id, name, kind, summary, status, phase, run?, display?, hidden?}` each
+  time a hosted tool starts, reports its input or finishes (`phase` is
+  `start`, `update` or `done`). Return a string, or a table with
+  `display = "..."`, to replace that line, or `{ hidden = true }` to hide
+  that call.
+- **From your loop.** `h.api.model.request` returns the hosted calls of that
+  response in `server_tool_calls = {{id, name, kind, summary, status}}`.
+
+```lua
+h.api.ui.theme("mine", { extends = "tokyonight", server_tool = "#7dcfff" })
+h.api.ui.set_option("text.server_tool_label", "hosted")
+h.api.ui.set_option("text.server_tool", "[{label}] {name}{args} · {status}")
+
+h.api.hook.on("server_tool_call", function(ev)
+  if ev.name == "x_keyword_search" then
+    return { display = "searched X" .. (ev.summary ~= "" and (": " .. ev.summary) or "") }
+  end
+end)
+```
+
 ### Inspecting OAuth status from Lua
 
 `h.api.auth.status(provider)` and `h.api.auth.list()` return non-secret

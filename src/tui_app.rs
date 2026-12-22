@@ -2687,7 +2687,7 @@ mod tests {
         app.panes
             .push(Pane::new("r1".into(), "chat".into(), events));
         let theme = crate::theme::Theme::fallback();
-        crate::view::layout_pane(&mut app.panes[0], 40, &theme, 3, "");
+        crate::view::layout_pane(&mut app.panes[0], 40, &theme, 3, &Default::default(), "");
         assert!(!app.transcript_focused());
         app.on_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL));
         assert!(app.transcript_focused());
@@ -2985,13 +2985,13 @@ mod tests {
         };
         let all = mk(30);
         let mut inc = Pane::new("r".into(), "c".into(), all[..10].to_vec());
-        crate::view::layout_pane(&mut inc, 50, &theme, 3, "");
+        crate::view::layout_pane(&mut inc, 50, &theme, 3, &Default::default(), "");
         for e in &all[10..] {
             inc.events.push(e.clone());
-            crate::view::layout_pane(&mut inc, 50, &theme, 3, "");
+            crate::view::layout_pane(&mut inc, 50, &theme, 3, &Default::default(), "");
         }
         let mut full = Pane::new("r".into(), "c".into(), all.clone());
-        crate::view::layout_pane(&mut full, 50, &theme, 3, "");
+        crate::view::layout_pane(&mut full, 50, &theme, 3, &Default::default(), "");
         let (a, b) = (
             &inc.cache.as_ref().unwrap().out,
             &full.cache.as_ref().unwrap().out,
@@ -3009,7 +3009,7 @@ mod tests {
             attachments: vec![],
         };
         inc.events = other;
-        crate::view::layout_pane(&mut inc, 50, &theme, 3, "");
+        crate::view::layout_pane(&mut inc, 50, &theme, 3, &Default::default(), "");
         let first: String = inc
             .cache
             .as_ref()
@@ -3317,5 +3317,211 @@ mod tests {
         let s = v011_draw(&mut app, 40, 10);
         assert!(s.is_ascii(), "{s}");
         assert!(s.contains("~ running . ok"), "{s}");
+    }
+}
+
+#[cfg(test)]
+mod server_tool_render_tests {
+    use super::*;
+    use crate::harness::events::{Event, EventBody};
+
+    fn ev(seq: u64, body: EventBody) -> Event {
+        Event {
+            run_id: String::new(),
+            seq,
+            ts: 0,
+            body,
+        }
+    }
+
+    fn st(
+        seq: u64,
+        id: &str,
+        name: &str,
+        summary: &str,
+        status: &str,
+        phase: &str,
+        display: Option<&str>,
+    ) -> Event {
+        ev(
+            seq,
+            EventBody::ServerToolCall {
+                id: id.into(),
+                name: name.into(),
+                kind: format!("{name}_call"),
+                summary: summary.into(),
+                status: status.into(),
+                phase: phase.into(),
+                display: display.map(str::to_string),
+                hidden: false,
+            },
+        )
+    }
+
+    fn lines(p: &Pane) -> Vec<String> {
+        p.cache
+            .as_ref()
+            .unwrap()
+            .out
+            .lines
+            .iter()
+            .map(|l| {
+                l.spans
+                    .iter()
+                    .map(|s| s.content.as_ref())
+                    .collect::<String>()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn server_tool_calls_render_distinctly_and_are_customizable() {
+        let events = vec![
+            ev(
+                1,
+                EventBody::UserMessage {
+                    text: "news?".into(),
+                    source: String::new(),
+                    attachments: vec![],
+                },
+            ),
+            st(2, "ws_1", "web_search", "", "in_progress", "start", None),
+            st(
+                3,
+                "ws_1",
+                "web_search",
+                "rust news",
+                "completed",
+                "done",
+                None,
+            ),
+            st(
+                4,
+                "ctc_1",
+                "x_keyword_search",
+                "{}",
+                "in_progress",
+                "start",
+                None,
+            ),
+            ev(
+                5,
+                EventBody::ModelResponse {
+                    original: None,
+                    provider: "grok".into(),
+                    model: "grok".into(),
+                    text: "Answer.".into(),
+                    tool_calls: vec![crate::harness::events::ToolCallRec {
+                        id: "c1".into(),
+                        name: "fetch_url".into(),
+                        args: serde_json::json!({"url": "https://x"}),
+                        signature: None,
+                    }],
+                    usage: Default::default(),
+                },
+            ),
+        ];
+        let theme = Theme::fallback();
+        let mut p = Pane::new("r".into(), "chat".into(), events);
+        crate::view::layout_pane(&mut p, 80, &theme, 3, &Default::default(), "");
+        let l = lines(&p);
+        let joined = l.join("\n");
+        assert!(
+            joined.contains("◆ server · web_search (rust news) · completed"),
+            "{joined}"
+        );
+        assert!(
+            !joined.contains("in_progress · ") || !joined.contains("web_search ()"),
+            "{joined}"
+        );
+        assert_eq!(
+            joined.matches("web_search").count(),
+            1,
+            "latest state only: {joined}"
+        );
+        assert!(
+            joined.contains("◆ server · x_keyword_search ({}) · in_progress"),
+            "{joined}"
+        );
+        assert!(joined.contains("⚙ fetch_url"), "{joined}");
+        // Distinct colour role from local tool calls.
+        let color_of = |needle: &str| {
+            p.cache
+                .as_ref()
+                .unwrap()
+                .out
+                .lines
+                .iter()
+                .flat_map(|l| l.spans.iter())
+                .find(|s| s.content.contains(needle))
+                .and_then(|s| s.style.fg)
+        };
+        assert_eq!(color_of("web_search"), Some(theme.server_tool));
+        assert_eq!(color_of("fetch_url"), Some(theme.tool));
+        assert_ne!(theme.server_tool, theme.tool);
+
+        // Custom template and label.
+        let style = crate::view::ServerToolStyle {
+            template: Some("[{label}] {name} {summary} <{status}> {icon}".into()),
+            label: "hosted".into(),
+        };
+        crate::view::layout_pane(&mut p, 80, &theme, 3, &style, "");
+        let joined = lines(&p).join("\n");
+        assert!(
+            joined.contains("[hosted] web_search rust news <completed> ◆"),
+            "{joined}"
+        );
+
+        // Hidden.
+        let hide = crate::view::ServerToolStyle {
+            template: None,
+            label: "server".into(),
+        };
+        crate::view::layout_pane(&mut p, 80, &theme, 3, &hide, "");
+        assert!(!lines(&p).join("\n").contains("web_search"));
+
+        // Hook-provided display wins.
+        p.events[2] = st(
+            3,
+            "ws_1",
+            "web_search",
+            "rust news",
+            "completed",
+            "done",
+            Some("searched the web"),
+        );
+        p.cache = None;
+        crate::view::layout_pane(&mut p, 80, &theme, 3, &Default::default(), "");
+        let joined = lines(&p).join("\n");
+        assert!(
+            joined.contains("searched the web") && !joined.contains("web_search ("),
+            "{joined}"
+        );
+    }
+
+    #[test]
+    fn server_tool_style_reads_options_and_theme_role_falls_back() {
+        let s = crate::view::ServerToolStyle::from_options(&serde_json::json!({}));
+        assert_eq!(s, crate::view::ServerToolStyle::default());
+        let s = crate::view::ServerToolStyle::from_options(
+            &serde_json::json!({"text.server_tool": false, "text.server_tool_label": "cloud"}),
+        );
+        assert!(s.template.is_none());
+        assert_eq!(s.label, "cloud");
+        // A theme that does not define server_tool inherits the default colour.
+        let t = Theme::from_value(
+            "mine",
+            &serde_json::json!({"tool": "red"}),
+            &Theme::fallback(),
+        )
+        .unwrap();
+        assert_eq!(t.server_tool, Theme::fallback().server_tool);
+        let t = Theme::from_value(
+            "mine",
+            &serde_json::json!({"server_tool": "#010203"}),
+            &Theme::fallback(),
+        )
+        .unwrap();
+        assert_eq!(t.server_tool, ratatui::style::Color::Rgb(1, 2, 3));
     }
 }

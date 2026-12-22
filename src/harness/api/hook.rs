@@ -46,6 +46,7 @@ pub const CORE_EVENTS: &[&str] = &[
     "post_model_response",
     "pre_tool_call",
     "post_tool_call",
+    "server_tool_call",
     "pre_context_assembly",
     "post_context_assembly",
     "on_interrupt",

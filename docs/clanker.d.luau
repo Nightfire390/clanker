@@ -9,10 +9,11 @@ type JsonTable = { [string]: any }
 type Level = "debug" | "info" | "warn" | "error"
 type Usage = { input: number, output: number }
 type ToolCall = { id: string, name: string, arguments: JsonTable, signature: string? }
+type ServerToolCall = { id: string, name: string, kind: string, summary: string, status: string }
 type MessageAttachment = { kind: string, name: string, content: string, lines: number, size: number }
 type Message = { role: "system" | "user" | "assistant" | "tool" | "notice", content: string, tool_calls: { ToolCall }?, tool_call_id: string?, name: string?, attachments: { MessageAttachment }? }
 type ModelRequest = { model: string?, messages: { Message }, system: string?, tools: (boolean | { string })?, temperature: number?, max_tokens: number?, run: (Run | string | false)? }
-type ModelResult = { text: string, tool_calls: { ToolCall }, provider: string?, model: string?, usage: Usage?, error: string?, interrupted: boolean?, cancelled: boolean?, stopped: boolean? }
+type ModelResult = { text: string, tool_calls: { ToolCall }, server_tool_calls: { ServerToolCall }?, provider: string?, model: string?, usage: Usage?, error: string?, interrupted: boolean?, cancelled: boolean?, stopped: boolean? }
 type AuthStatus = { provider: string, signed_in: boolean, account_email: string?, expires_at: number?, has_refresh_token: boolean, scopes: { string }, unofficial: boolean }
 type ProviderInfo = { name: string, kind: string, base_url: string?, models: { string }, default_model: string?, has_key: boolean }
 type ContextWindow = { limit: number, reserve: number, source: "config" | "builtin" | "fallback", provider: string, model: string }
@@ -286,7 +287,7 @@ declare h: {
       list: () -> { ProviderInfo },
       --- Rebuild a chat message list from conversation events.
       messages_from_events: (events: { Event }, include_tools: boolean?) -> { Message },
-      --- *async* Stream one model response. `tools = true` offers every model-visible tool; a list of names offers those. Streams deltas to the frontend and, when attached to a run (`run` defaults to the current task's run; `false` detaches), appends `model.request`/`model.response` events (plus `model.delta` batches per `record`; `post_model_response` rewrites are what `model.response` keeps, with the provider's answer in `original`). Refuses (`stopped = true`) once the run was asked to stop. Returns `{text, tool_calls = {{id, name, arguments}}, provider, model, usage = {input, output}, error?, interrupted?, cancelled?}`. Fires `pre_model_request`/`post_model_response`.
+      --- *async* Stream one model response. `tools = true` offers every model-visible tool; a list of names offers those. Streams deltas to the frontend and, when attached to a run (`run` defaults to the current task's run; `false` detaches), appends `model.request`/`model.response` events (plus `model.delta` batches per `record`; `post_model_response` rewrites are what `model.response` keeps, with the provider's answer in `original`). Refuses (`stopped = true`) once the run was asked to stop. Returns `{text, tool_calls = {{id, name, arguments}}, server_tool_calls = {{id, name, kind, summary, status}}, provider, model, usage = {input, output}, error?, interrupted?, cancelled?}`. `server_tool_calls` lists the hosted tools the provider ran on its own servers during this response (display only; never local tool calls). Fires `pre_model_request`/`post_model_response`.
       request: (req: ModelRequest) -> ModelResult,
       --- Resolve `"provider/model"`, `"provider"` or a bare model name to `"provider/model"`.
       resolve: (spec: string?) -> string,
