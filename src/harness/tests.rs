@@ -59,6 +59,42 @@ fn p0_runaway_lua_is_stopped() {
 // ---- P1 -------------------------------------------------------------------
 
 #[test]
+fn p1_server_tools_config_normalizes_merges_and_validates() {
+    run_ok(
+        r#"
+        h.api.config.set{ providers = { grok = {
+          kind = "openai-responses", auth = "grok-oauth", unofficial = true,
+          default_model = "grok-4.7", models = { "grok-4.7", "grok-4" },
+          server_tools = { " x_search", "web_search", "x_search " },
+        } } }
+        local st = h.api.config.get("providers.grok.server_tools")
+        assert(#st == 2 and st[1] == "x_search" and st[2] == "web_search", h.api.json.encode(st))
+        -- Merging other fields keeps server_tools; setting it replaces the list.
+        h.api.config.set{ providers = { grok = { default_model = "grok-4" } } }
+        assert(#h.api.config.get("providers.grok.server_tools") == 2)
+        h.api.config.set{ providers = { grok = { server_tools = { "web_search" } } } }
+        st = h.api.config.get("providers.grok.server_tools")
+        assert(#st == 1 and st[1] == "web_search")
+        -- ChatGPT / plain Responses providers accept it too.
+        h.api.config.set{ providers = { chatgpt = { kind = "openai-responses", auth = "chatgpt", server_tools = { "web_search" } } } }
+        assert(h.api.config.get("providers.chatgpt.server_tools")[1] == "web_search")
+        -- Empty entries are rejected and leave the previous value intact.
+        local ok, err = pcall(h.api.config.set, { providers = { grok = { server_tools = { " " } } } })
+        assert(not ok and tostring(err):find("server_tools entries must be non%-empty"), tostring(err))
+        assert(h.api.config.get("providers.grok.server_tools")[1] == "web_search")
+        -- Non-Responses providers reject it with a clear error.
+        ok, err = pcall(h.api.config.set, { providers = { anth = { kind = "anthropic", server_tools = { "web_search" } } } })
+        assert(not ok and tostring(err):find("only supported by kind", 1, true), tostring(err))
+        ok, err = pcall(h.api.config.set, { providers = { oa = { kind = "openai", server_tools = { "web_search" } } } })
+        assert(not ok and tostring(err):find("only supported", 1, true), tostring(err))
+        -- Clearing: replace with a list that has other entries removed.
+        h.api.config.set{ providers = { grok = { server_tools = { "x_search" } } } }
+        assert(h.api.config.get("providers.grok.server_tools")[1] == "x_search")
+    "#,
+    );
+}
+
+#[test]
 fn p1_config_set_get_validate_and_redact() {
     run_ok(
         r#"
@@ -2359,6 +2395,7 @@ fn integration_interrupt_schedule_restart_resume_replay() {
         temperature: None,
         stream_usage: true,
         headers: vec![],
+        server_tools: vec![],
     };
     let wire: Vec<serde_json::Value> = reqs1
         .iter()

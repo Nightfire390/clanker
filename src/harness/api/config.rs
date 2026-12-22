@@ -35,15 +35,34 @@ pub fn install(lua: &Lua, api: &Table) -> mlua::Result<()> {
             let mut merged = reg.config_raw.borrow().clone();
             merge(&mut merged, patch);
             crate::harness::convert::strip_nulls(&mut merged);
-            let cfg: HarnessConfig = serde_json::from_value(merged.clone())
+            let mut cfg: HarnessConfig = serde_json::from_value(merged.clone())
                 .map_err(|e| rt_err(format!("h.api.config.set: {e}")))?;
-            for (name, p) in &cfg.providers {
+            for (name, p) in &mut cfg.providers {
                 if name.is_empty() || name.contains('/') {
                     return Err(rt_err(format!(
                         "h.api.config.set: provider name '{name}' must be non-empty and contain no '/'"
                     )));
                 }
-                let _ = p;
+                p.validate_server_tools(name)
+                    .map_err(|e| rt_err(format!("h.api.config.set: {e}")))?;
+                // Keep config.get in sync with the normalized list.
+                if let Some(st) = merged
+                    .get_mut("providers")
+                    .and_then(|ps| ps.get_mut(name.as_str()))
+                    .and_then(Value::as_object_mut)
+                {
+                    if st.contains_key("server_tools") {
+                        st.insert(
+                            "server_tools".into(),
+                            Value::Array(
+                                p.server_tools
+                                    .iter()
+                                    .map(|t| Value::String(t.clone()))
+                                    .collect(),
+                            ),
+                        );
+                    }
+                }
             }
             reg.timeout
                 .set(Duration::from_millis(cfg.lua.timeout_ms.clamp(50, 600_000)));

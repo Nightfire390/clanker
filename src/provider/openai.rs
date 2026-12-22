@@ -242,6 +242,7 @@ mod tests {
             temperature: None,
             stream_usage: true,
             headers: vec![],
+            server_tools: vec![],
         }
     }
 

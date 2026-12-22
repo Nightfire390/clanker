@@ -136,6 +136,10 @@ pub struct ProviderConfig {
     /// Required opt-in flag (true) for unofficial OAuth providers such as grok-oauth.
     #[serde(default)]
     pub unofficial: bool,
+    /// Hosted (server-side) tools for `openai-responses` providers, e.g.
+    /// `"x_search"` or `"web_search"`. The provider runs them itself.
+    #[serde(default)]
+    pub server_tools: Vec<String>,
     /// Extra HTTP headers (values treated as secrets).
     #[serde(default)]
     pub headers: BTreeMap<String, Secret>,
@@ -165,8 +169,41 @@ impl ProviderConfig {
             stream_usage: true,
             auth: ProviderAuth::ApiKey,
             unofficial: false,
+            server_tools: vec![],
             headers: BTreeMap::new(),
         }
+    }
+
+    /// Whether requests for this provider go through the Responses API
+    /// (same rule as [`crate::provider::build_provider_with_auth`]).
+    pub fn uses_responses(&self) -> bool {
+        self.kind == ProviderKind::OpenaiResponses || self.auth != ProviderAuth::ApiKey
+    }
+
+    /// Check and normalize `server_tools`: entries are trimmed, must be
+    /// non-empty, duplicates are dropped (first occurrence wins), and the
+    /// list is only allowed on providers that speak the Responses API.
+    pub fn validate_server_tools(&mut self, name: &str) -> Result<(), String> {
+        let mut out: Vec<String> = Vec::new();
+        for t in &self.server_tools {
+            let t = t.trim();
+            if t.is_empty() {
+                return Err(format!(
+                    "provider '{name}': server_tools entries must be non-empty strings"
+                ));
+            }
+            if !out.iter().any(|o| o == t) {
+                out.push(t.to_string());
+            }
+        }
+        if !out.is_empty() && !self.uses_responses() {
+            return Err(format!(
+                r#"provider '{name}': server_tools is only supported by kind = "openai-responses" (or auth = "chatgpt" / "grok-oauth"), not kind = "{}""#,
+                self.kind.label()
+            ));
+        }
+        self.server_tools = out;
+        Ok(())
     }
 
     pub fn base_url(&self) -> String {
@@ -388,6 +425,43 @@ mod tests {
         let d = std::env::temp_dir().join(format!("clanker-cfg-{tag}-{n}"));
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn server_tools_validation() {
+        let mut p: ProviderConfig = serde_json::from_value(serde_json::json!({
+            "kind": "openai-responses",
+            "server_tools": [" x_search ", "web_search", "x_search"]
+        }))
+        .unwrap();
+        p.validate_server_tools("grok").unwrap();
+        assert_eq!(p.server_tools, vec!["x_search", "web_search"]);
+
+        let mut p: ProviderConfig =
+            serde_json::from_value(serde_json::json!({"kind": "responses"})).unwrap();
+        assert!(p.server_tools.is_empty());
+        p.validate_server_tools("r").unwrap();
+
+        let mut p = ProviderConfig::new(ProviderKind::Anthropic);
+        p.server_tools = vec!["web_search".into()];
+        let e = p.validate_server_tools("claude").unwrap_err();
+        assert!(
+            e.contains("only supported by kind = \"openai-responses\""),
+            "{e}"
+        );
+
+        let mut p = ProviderConfig::new(ProviderKind::Anthropic);
+        p.auth = ProviderAuth::Chatgpt;
+        p.server_tools = vec!["web_search".into()];
+        p.validate_server_tools("cg").unwrap();
+
+        let mut p = ProviderConfig::new(ProviderKind::OpenaiResponses);
+        p.server_tools = vec!["\t".into()];
+        assert!(
+            p.validate_server_tools("x")
+                .unwrap_err()
+                .contains("non-empty")
+        );
     }
 
     #[test]

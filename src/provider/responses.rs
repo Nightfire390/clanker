@@ -107,21 +107,56 @@ pub fn build_body(req: &ChatRequest, ep: &Endpoint, auth_mode: ProviderAuth) -> 
             body["temperature"] = json!(t);
         }
     }
-    if !req.tools.is_empty() {
-        body["tools"] = req
-            .tools
-            .iter()
-            .map(|t| {
-                json!({
-                    "type": "function",
-                    "name": t.name,
-                    "description": t.description,
-                    "parameters": t.parameters
-                })
-            })
-            .collect();
+    let tools = build_tools(req, ep);
+    if !tools.is_empty() {
+        body["tools"] = Value::Array(tools);
     }
     body
+}
+
+/// The request's `tools` array: client function tools first, then one
+/// `{"type": <name>}` descriptor per hosted tool in `ep.server_tools`.
+///
+/// A client function tool whose name equals a hosted tool is dropped, because
+/// xAI rejects a request that defines the same tool twice
+/// (`400 Duplicate function definition provided`). Hosted tools are sent even
+/// when `req.tools` is empty (no local tools registered, or local tools turned
+/// off): they are part of the provider configuration, not the local tool list.
+pub fn build_tools(req: &ChatRequest, ep: &Endpoint) -> Vec<Value> {
+    let server_tools = crate::provider::normalize_server_tools(&ep.server_tools);
+    let mut tools: Vec<Value> = req
+        .tools
+        .iter()
+        .filter(|t| !server_tools.iter().any(|s| s == &t.name))
+        .map(|t| {
+            json!({
+                "type": "function",
+                "name": t.name,
+                "description": t.description,
+                "parameters": t.parameters
+            })
+        })
+        .collect();
+    for name in &server_tools {
+        tools.push(json!({ "type": name }));
+    }
+    tools
+}
+
+/// Output item types that the provider executes on its own servers (hosted
+/// `web_search`, xAI `x_search`, ...). They are reported in the stream but are
+/// never client tool calls.
+fn is_hosted_item(kind: &str) -> bool {
+    matches!(
+        kind,
+        "web_search_call"
+            | "x_search_call"
+            | "custom_tool_call"
+            | "file_search_call"
+            | "code_interpreter_call"
+            | "image_generation_call"
+            | "mcp_call"
+    )
 }
 
 #[derive(Debug, Default)]
@@ -136,10 +171,46 @@ struct PendingCall {
 pub struct ResponsesStreamState {
     calls_by_item: BTreeMap<String, PendingCall>,
     calls_by_index: BTreeMap<u64, String>,
+    /// Item ids (and output indexes) of hosted, server-executed items such as
+    /// `web_search_call` or xAI `custom_tool_call`, which are never surfaced
+    /// as client tool calls.
+    hosted_items: std::collections::BTreeSet<String>,
+    hosted_indexes: std::collections::BTreeSet<u64>,
     pub completed: bool,
 }
 
 impl ResponsesStreamState {
+    /// Remember hosted (server-executed) output items so nothing about them
+    /// can later be mistaken for a client `function_call`.
+    fn note_hosted_item(&mut self, v: &Value, item: &Value) {
+        let kind = item.get("type").and_then(Value::as_str).unwrap_or("");
+        if !is_hosted_item(kind) {
+            return;
+        }
+        if let Some(id) = item.get("id").and_then(Value::as_str) {
+            self.calls_by_item.remove(id);
+            self.hosted_items.insert(id.to_string());
+        }
+        if let Some(idx) = v.get("output_index").and_then(Value::as_u64) {
+            self.hosted_indexes.insert(idx);
+        }
+    }
+
+    /// Whether an argument event refers to a hosted item.
+    fn is_hosted_event(&self, v: &Value) -> bool {
+        if let Some(id) = v.get("item_id").and_then(Value::as_str) {
+            if self.hosted_items.contains(id) {
+                return true;
+            }
+        }
+        if let Some(idx) = v.get("output_index").and_then(Value::as_u64) {
+            if self.hosted_indexes.contains(&idx) {
+                return true;
+            }
+        }
+        false
+    }
+
     pub fn handle_event(
         &mut self,
         event_name: &str,
@@ -172,6 +243,7 @@ impl ResponsesStreamState {
             }
             "response.output_item.added" => {
                 if let Some(item) = v.get("item") {
+                    self.note_hosted_item(&v, item);
                     if item.get("type").and_then(Value::as_str) == Some("function_call") {
                         let item_id = item
                             .get("id")
@@ -214,6 +286,9 @@ impl ResponsesStreamState {
                 }
             }
             "response.function_call_arguments.delta" => {
+                if self.is_hosted_event(&v) {
+                    return Ok(false);
+                }
                 let key = v
                     .get("item_id")
                     .and_then(Value::as_str)
@@ -229,6 +304,9 @@ impl ResponsesStreamState {
                 }
             }
             "response.function_call_arguments.done" => {
+                if self.is_hosted_event(&v) {
+                    return Ok(false);
+                }
                 let key = v
                     .get("item_id")
                     .and_then(Value::as_str)
@@ -252,6 +330,7 @@ impl ResponsesStreamState {
             }
             "response.output_item.done" => {
                 if let Some(item) = v.get("item") {
+                    self.note_hosted_item(&v, item);
                     if item.get("type").and_then(Value::as_str) == Some("function_call") {
                         let key = item
                             .get("id")
@@ -469,6 +548,7 @@ mod tests {
             temperature: Some(0.5),
             stream_usage: true,
             headers: vec![],
+            server_tools: vec![],
         }
     }
 
@@ -620,5 +700,212 @@ mod tests {
         );
         let e3 = p3.stream(&req, &mut |_| {}).await.unwrap_err();
         assert!(e3.to_string().contains("base_url override is forbidden"));
+    }
+
+    fn spec(name: &str) -> ToolSpec {
+        ToolSpec {
+            name: name.into(),
+            description: format!("{name} tool"),
+            parameters: json!({"type": "object"}),
+        }
+    }
+
+    fn req_with_tools(tools: Vec<ToolSpec>) -> ChatRequest {
+        ChatRequest {
+            model: "grok-4.7".into(),
+            system: None,
+            messages: vec![ChatMessage::user("hi")],
+            tools,
+        }
+    }
+
+    #[test]
+    fn server_tools_serialize_as_hosted_type_descriptors() {
+        let mut e = ep("https://cli-chat-proxy.grok.com/v1");
+        e.server_tools = vec!["x_search".into(), "web_search".into()];
+        let body = build_body(
+            &req_with_tools(vec![spec("fetch_url")]),
+            &e,
+            ProviderAuth::GrokOauth,
+        );
+        assert_eq!(
+            body["tools"],
+            json!([
+                {"type": "function", "name": "fetch_url", "description": "fetch_url tool", "parameters": {"type": "object"}},
+                {"type": "x_search"},
+                {"type": "web_search"},
+            ])
+        );
+    }
+
+    #[test]
+    fn server_tools_are_trimmed_and_deduplicated_in_order() {
+        let mut e = ep("https://api.openai.com/v1");
+        e.server_tools = vec![
+            " web_search ".into(),
+            "x_search".into(),
+            "web_search".into(),
+            "".into(),
+            "   ".into(),
+        ];
+        let body = build_body(&req_with_tools(vec![]), &e, ProviderAuth::ApiKey);
+        assert_eq!(
+            body["tools"],
+            json!([{"type": "web_search"}, {"type": "x_search"}])
+        );
+        assert_eq!(
+            crate::provider::normalize_server_tools(&["b".into(), "a".into(), "b".into()]),
+            vec!["b".to_string(), "a".to_string()]
+        );
+    }
+
+    #[test]
+    fn server_tools_drop_colliding_local_function_tools() {
+        let mut e = ep("https://cli-chat-proxy.grok.com/v1");
+        e.server_tools = vec!["web_search".into(), "x_search".into()];
+        let body = build_body(
+            &req_with_tools(vec![
+                spec("web_search"),
+                spec("fetch_url"),
+                spec("x_search"),
+                spec("read_note"),
+            ]),
+            &e,
+            ProviderAuth::GrokOauth,
+        );
+        let names: Vec<(String, String)> = body["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| {
+                (
+                    t["type"].as_str().unwrap().to_string(),
+                    t.get("name")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            names,
+            vec![
+                ("function".into(), "fetch_url".into()),
+                ("function".into(), "read_note".into()),
+                ("web_search".into(), "".into()),
+                ("x_search".into(), "".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn server_tools_are_sent_when_no_local_tools_are_offered() {
+        let mut e = ep("https://api.openai.com/v1");
+        e.server_tools = vec!["web_search".into()];
+        let body = build_body(&req_with_tools(vec![]), &e, ProviderAuth::Chatgpt);
+        assert_eq!(body["tools"], json!([{"type": "web_search"}]));
+
+        // Without server_tools and without local tools, no "tools" key at all.
+        let plain = build_body(
+            &req_with_tools(vec![]),
+            &ep("https://api.openai.com/v1"),
+            ProviderAuth::ApiKey,
+        );
+        assert!(plain.get("tools").is_none());
+        // Local tools alone are unchanged.
+        let local = build_body(
+            &req_with_tools(vec![spec("web_search")]),
+            &ep("https://api.openai.com/v1"),
+            ProviderAuth::ApiKey,
+        );
+        assert_eq!(local["tools"][0]["type"], "function");
+        assert_eq!(local["tools"].as_array().unwrap().len(), 1);
+    }
+
+    fn run_sse(chunks: &[&str]) -> (Vec<StreamEvent>, ResponsesStreamState) {
+        let mut st = ResponsesStreamState::default();
+        let mut events = Vec::new();
+        for c in chunks {
+            let v: Value = serde_json::from_str(c).unwrap();
+            let name = v["type"].as_str().unwrap_or("").to_string();
+            let done = st.handle_event(&name, c, &mut |e| events.push(e)).unwrap();
+            if done {
+                break;
+            }
+        }
+        st.finish(&mut |e| events.push(e));
+        (events, st)
+    }
+
+    #[test]
+    fn sse_ignores_hosted_web_search_and_x_search_items() {
+        let (events, st) = run_sse(&[
+            r#"{"type":"response.created"}"#,
+            r#"{"type":"response.output_item.added","output_index":0,"item":{"id":"ws_1","type":"web_search_call","status":"in_progress"}}"#,
+            r#"{"type":"response.web_search_call.in_progress","output_index":0,"item_id":"ws_1"}"#,
+            r#"{"type":"response.web_search_call.searching","output_index":0,"item_id":"ws_1"}"#,
+            r#"{"type":"response.web_search_call.completed","output_index":0,"item_id":"ws_1"}"#,
+            r#"{"type":"response.output_item.done","output_index":0,"item":{"id":"ws_1","type":"web_search_call","status":"completed"}}"#,
+            r#"{"type":"response.output_item.added","output_index":1,"item":{"id":"ctc_1","type":"custom_tool_call","name":"x_keyword_search","input":""}}"#,
+            r#"{"type":"response.custom_tool_call_input.delta","output_index":1,"item_id":"ctc_1","delta":"{\"query\":"}"#,
+            r#"{"type":"response.custom_tool_call_input.done","output_index":1,"item_id":"ctc_1","input":"{\"query\":\"rust\"}"}"#,
+            r#"{"type":"response.output_item.done","output_index":1,"item":{"id":"ctc_1","type":"custom_tool_call","name":"x_user_search","input":"{}"}}"#,
+            r#"{"type":"response.output_item.added","output_index":2,"item":{"id":"ctc_2","type":"custom_tool_call","name":"x_thread_fetch"}}"#,
+            r#"{"type":"response.output_item.done","output_index":2,"item":{"id":"ctc_2","type":"custom_tool_call","name":"x_semantic_search"}}"#,
+            r#"{"type":"response.output_item.added","output_index":3,"item":{"id":"msg_1","type":"message","role":"assistant","content":[]}}"#,
+            r#"{"type":"response.output_text.delta","item_id":"msg_1","output_index":3,"delta":"Rust is "}"#,
+            r#"{"type":"response.output_text.delta","item_id":"msg_1","output_index":3,"delta":"trending."}"#,
+            r#"{"type":"response.output_text.annotation.added","item_id":"msg_1","output_index":3}"#,
+            r#"{"type":"response.output_item.added","output_index":4,"item":{"id":"fc_1","type":"function_call","call_id":"call_1","name":"fetch_url","arguments":""}}"#,
+            r#"{"type":"response.function_call_arguments.delta","item_id":"fc_1","output_index":4,"delta":"{\"url\":\"https://example.com\"}"}"#,
+            r#"{"type":"response.function_call_arguments.done","item_id":"fc_1","output_index":4,"arguments":"{\"url\":\"https://example.com\"}"}"#,
+            r#"{"type":"response.output_item.done","output_index":4,"item":{"id":"fc_1","type":"function_call","call_id":"call_1","name":"fetch_url","arguments":"{\"url\":\"https://example.com\"}"}}"#,
+            r#"{"type":"response.completed","response":{"usage":{"input_tokens":10,"output_tokens":5}}}"#,
+        ]);
+        assert!(st.completed);
+        let texts: Vec<&str> = events
+            .iter()
+            .filter_map(|e| match e {
+                StreamEvent::Text(t) => Some(t.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(texts, vec!["Rust is ", "trending."]);
+        let calls: Vec<&ToolCall> = events
+            .iter()
+            .filter_map(|e| match e {
+                StreamEvent::ToolCall(c) => Some(c),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(calls.len(), 1, "only the client function_call: {calls:?}");
+        assert_eq!(calls[0].name, "fetch_url");
+        assert_eq!(calls[0].id, "call_1");
+        assert_eq!(calls[0].arguments, r#"{"url":"https://example.com"}"#);
+    }
+
+    #[test]
+    fn sse_never_turns_hosted_items_into_calls_via_argument_events() {
+        // Even if a function-call argument event pointed at a hosted item
+        // (and carried a name), it must not produce a client tool call.
+        let (events, _) = run_sse(&[
+            r#"{"type":"response.output_item.added","output_index":0,"item":{"id":"ctc_9","type":"custom_tool_call","name":"x_keyword_search"}}"#,
+            r#"{"type":"response.function_call_arguments.delta","item_id":"ctc_9","output_index":0,"delta":"{}"}"#,
+            r#"{"type":"response.function_call_arguments.done","item_id":"ctc_9","output_index":0,"name":"x_keyword_search","arguments":"{}"}"#,
+            r#"{"type":"response.function_call_arguments.done","output_index":0,"name":"x_keyword_search","arguments":"{}"}"#,
+            r#"{"type":"response.function_call_arguments.delta","item_id":"ws_7","delta":"{}"}"#,
+            r#"{"type":"response.output_item.done","output_index":1,"item":{"id":"ws_7","type":"web_search_call"}}"#,
+            r#"{"type":"response.output_text.delta","delta":"done"}"#,
+            r#"{"type":"response.completed","response":{}}"#,
+        ]);
+        assert!(
+            !events.iter().any(|e| matches!(e, StreamEvent::ToolCall(_))),
+            "{events:?}"
+        );
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, StreamEvent::Text(t) if t == "done"))
+        );
     }
 }

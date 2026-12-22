@@ -171,7 +171,7 @@ declare h: {
       reload_diff: () -> ReloadDiff?,
       --- True while a hot reload is evaluating the new config.
       reloading: () -> boolean,
-      --- Merge settings. `providers = { name = { kind = "openai"|"openai-responses"|"anthropic"|"gemini", base_url?, api_key_env?, auth?, unofficial?, models?, default_model?, max_tokens?, temperature?, context_window?, context_windows?, stream_usage?, headers? } }`. Keys are never stored in config; use `api_key_env` (or the secrets file), or `auth = "chatgpt"` / `"grok-oauth"` for Rust-managed subscription OAuth.
+      --- Merge settings. `providers = { name = { kind = "openai"|"openai-responses"|"anthropic"|"gemini", base_url?, api_key_env?, auth?, unofficial?, server_tools?, models?, default_model?, max_tokens?, temperature?, context_window?, context_windows?, stream_usage?, headers? } }`. Keys are never stored in config; use `api_key_env` (or the secrets file), or `auth = "chatgpt"` / `"grok-oauth"` for Rust-managed subscription OAuth. `server_tools = { "x_search", "web_search" }` (Responses providers only) adds hosted tools that the provider runs on its own servers; a local tool with the same name is not sent.
       set: (settings: JsonTable) -> (),
       --- Config file path, or `"<defaults>"`.
       source: () -> string,

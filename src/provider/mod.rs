@@ -196,6 +196,9 @@ pub struct Endpoint {
     pub temperature: Option<f32>,
     pub stream_usage: bool,
     pub headers: Vec<(String, Secret)>,
+    /// Hosted (server-side) tools sent by the Responses provider, e.g.
+    /// `x_search` / `web_search`. Normalized: trimmed, non-empty, deduplicated.
+    pub server_tools: Vec<String>,
 }
 
 impl fmt::Debug for Endpoint {
@@ -228,6 +231,7 @@ impl Endpoint {
                 .iter()
                 .map(|(k, v)| (k.clone(), v.clone()))
                 .collect(),
+            server_tools: normalize_server_tools(&cfg.server_tools),
         }
     }
 
@@ -278,6 +282,18 @@ pub fn build_provider_with_auth(
         ProviderKind::Anthropic => Arc::new(anthropic::Anthropic::new(ep)),
         ProviderKind::Gemini => Arc::new(gemini::Gemini::new(ep)),
     }
+}
+
+/// Trim, drop empty entries and deduplicate (keeping the first occurrence).
+pub fn normalize_server_tools(list: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for t in list {
+        let t = t.trim();
+        if !t.is_empty() && !out.iter().any(|o| o == t) {
+            out.push(t.to_string());
+        }
+    }
+    out
 }
 
 /// Generate a unique-enough tool call id for providers that don't supply one.
@@ -495,6 +511,7 @@ mod tests {
             temperature: None,
             stream_usage: true,
             headers: vec![],
+            server_tools: vec![],
         };
         assert_eq!(ep.redact("key sk-supersecret bad"), "key *** bad");
         assert!(!format!("{ep:?}").contains("supersecret"));

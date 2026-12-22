@@ -60,6 +60,7 @@ assert(h.api.model.context_window("local_llm/qwen2.5").limit == 131072)
 | `stream_usage` | `true` | turn off for OpenAI-compatible servers that reject `stream_options` |
 | `auth` | `"api-key"` | `"api-key"`, `"chatgpt"` (aliases `"chatgpt-oauth"`, `"siwc"`), or `"grok-oauth"` (alias `"grok"`); see [Subscription OAuth](#subscription-oauth-openai-responses) |
 | `unofficial` | `false` | required opt-in (`true`) for unofficial OAuth providers such as `grok-oauth` |
+| `server_tools` | `{}` | `openai-responses` only: hosted tools the provider runs server-side, e.g. `{ "x_search", "web_search" }`; see [Hosted server tools](#hosted-server-tools-server_tools) |
 | `headers` | `{}` | e.g. OpenRouter's `HTTP-Referer`; values are shown as `***` by `config.get` |
 
 Unknown fields are an error (a typo such as `modles` is reported, not
@@ -261,6 +262,62 @@ h.api.config.set{
 
 Requests are host-pinned to `https://cli-chat-proxy.grok.com/v1/responses`;
 `base_url` overrides are rejected.
+
+### Hosted server tools (`server_tools`)
+
+Responses API providers can run some tools on their own servers. Set
+`server_tools` on the provider to ask for them:
+
+```lua
+-- tested
+h.api.config.set{
+  providers = {
+    grok = {
+      kind = "openai-responses",
+      auth = "grok-oauth",
+      unofficial = true,
+      default_model = "grok-4.7",
+      models = { "grok-4.7", "grok-4" },
+      server_tools = { "x_search", "web_search" },
+    },
+  },
+}
+assert(h.api.config.get("providers.grok.server_tools")[2] == "web_search")
+```
+
+- **What gets sent.** On every request Clanker appends one
+  `{ "type": "x_search" }` / `{ "type": "web_search" }` entry to the
+  Responses `tools` array, after your local function tools. `x_search`
+  (real-time X/Twitter search) is xAI/Grok only, on Grok OAuth
+  (`cli-chat-proxy.grok.com/v1/responses`) or the xAI API
+  (`api.x.ai/v1/responses`). `web_search` works on Grok and on OpenAI /
+  ChatGPT Responses (`api.openai.com/v1/responses`).
+- **The model learns about them from the provider.** You do not write a Lua
+  tool or prompt for them: the provider tells the model these tools exist,
+  runs the searches on its servers when the model asks, feeds the results
+  back to the model, and streams the final answer (with citations) to
+  Clanker in the same request. Clanker never executes anything locally for
+  them, and the search progress events and hosted output items
+  (`web_search_call`, xAI `custom_tool_call` items such as
+  `x_keyword_search`) are not treated as local tool calls.
+- **Name collisions.** If a local Lua/MCP tool has the same name as a hosted
+  tool (for example a local `web_search`), Clanker leaves the local one out
+  of that request, because xAI rejects duplicate tool definitions with
+  `400 Duplicate function definition provided`. Other local tools are sent
+  as usual.
+- **Normalizing.** Entries are trimmed, duplicates are dropped (keeping the
+  first), and an empty or blank entry is a config error. `server_tools` on
+  a provider that does not use the Responses API (`openai`, `anthropic`,
+  `gemini` with `auth = "api-key"`) is a config error.
+- **Tools off.** Hosted tools belong to the provider configuration, not the
+  local tool list, so they are still sent when no local tools are
+  registered and when local tools are turned off with `/tools off`,
+  `--no-tools`, or `model.request{ tools = false }`. To stop using them,
+  remove them from `server_tools` (lists replace on merge, so
+  `h.api.config.set{ providers = { grok = { server_tools = { "x_search" } } } }`
+  keeps only `x_search`).
+- Whether a hosted tool is available depends on the provider, the model and
+  your plan or account; the provider reports an error if it is not.
 
 ### Inspecting OAuth status from Lua
 
