@@ -2052,10 +2052,6 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
                 .add_modifier(Modifier::BOLD)
         }
     };
-    let badge_first = app.focused_def().is_some() || app.tstate().is_some() || app.vim.is_some();
-    if badge_first {
-        left.push(Span::raw(" "));
-    }
     if let Some(d) = app.focused_def() {
         let tpl = app.options["text.badges"]["pane"]
             .as_str()
@@ -2178,13 +2174,6 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
             format!(" {d}  "),
             Style::new().fg(t.status_fg),
         ));
-    }
-    if let Some(last) = right.last_mut() {
-        if last.content.ends_with(' ') {
-            let mut c = last.content.to_string();
-            c.pop();
-            last.content = c.into();
-        }
     }
     let rw: usize = right.iter().map(|s| s.content.width()).sum();
     let lw: usize = left.iter().map(|s| s.content.width()).sum();
@@ -3037,7 +3026,7 @@ mod symmetry_tests {
     }
 
     #[test]
-    fn header_and_footer_keep_one_column_on_the_right() {
+    fn header_keeps_one_column_on_the_right_and_footer_unchanged() {
         let mut a = app();
         a.on_ui(UiOp::Status {
             segments: vec![Segment {
@@ -3048,11 +3037,8 @@ mod symmetry_tests {
         });
         let w = 60u16;
         let b = buf(&mut a, w, 20);
-        let h = b.area.height;
         assert_eq!(b[(w - 1, 0)].symbol(), " ");
         assert_ne!(b[(w - 2, 0)].symbol(), " ");
-        let last = rows(&b)[h as usize - 1].clone();
-        assert!(last.ends_with(' '), "{last:?}");
 
         let mut a = app();
         a.on_ui(UiOp::Options {
@@ -3061,7 +3047,7 @@ mod symmetry_tests {
         let r = rows(&buf(&mut a, w, 20));
         let f = r.last().unwrap();
         assert!(
-            f.starts_with("  NORMAL ") || f.starts_with("  INSERT "),
+            f.starts_with(" NORMAL ") || f.starts_with(" INSERT "),
             "{f:?}"
         );
     }

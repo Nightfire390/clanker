@@ -17,4 +17,4 @@
 ╭──────────────────────────────────────────────────────────╮
 │› i to type · : for commands · <Space> leader keys        │
 ╰──────────────────────────────────────────────────────────╯
-  TRANSCRIPT  ○ vim chat                                    
+ TRANSCRIPT  ○ vim chat                                     
