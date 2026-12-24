@@ -3055,13 +3055,14 @@ mod tests {
             assert_eq!(fc.1, wc.1);
             assert!(win.len() >= 8.min(full.len()));
             let before: usize = text[..base].matches('\n').count();
-            let rows_before: usize = text[..base]
-                .split_inclusive('\n')
-                .map(|l| {
-                    let w = l.trim_end_matches('\n').chars().count();
-                    w.div_ceil(40).max(1)
-                })
-                .sum();
+            let rows_before = if base == 0 {
+                0
+            } else {
+                // Rows above the window (the prefix ends with a newline).
+                let mut pre = crate::input::Input::default();
+                pre.set(&text[..base - 1]);
+                pre.layout(40).0.len()
+            };
             assert_eq!(rows_before, start, "base {base} ({before} lines)");
         }
     }

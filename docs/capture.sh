@@ -3,9 +3,9 @@
 # BUILT-IN DEFAULT CONFIG (no init.lua) against the local mock model server
 # (examples/mock_server.rs), so no API key is needed:
 #   docs/headless.txt     headless run (-x ... --linger), --list-runs, replay
-#   docs/screen-*.txt     TUI pane text (tmux capture-pane -p), incl. screen-vim.txt
+#   docs/screen-*.txt     TUI pane text (intermediate, not committed) (tmux capture-pane -p), incl. screen-vim.txt
 #                         and screen-transcript.txt
-#   docs/screen-*.ansi    same with colours; docs/screen-*.png rendered by ansi2png.py
+#   docs/screen-*.ansi    same with colours (intermediate, not committed); docs/screen-*.png rendered by ansi2png.py
 #   docs/screen-layout.*  the same mock, running examples/layout.lua
 set -euo pipefail
 cd "$(dirname "$0")/.."

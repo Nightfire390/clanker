@@ -751,13 +751,19 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
         };
         spans.push(Span::styled(text, st));
     }
-    f.render_widget(Paragraph::new(Line::from(spans)).style(base), area);
+    f.render_widget(Block::new().style(base), area);
+    // One column of padding on the left already; keep one on the right too.
+    let text = Rect {
+        width: area.width.saturating_sub(1),
+        ..area
+    };
+    f.render_widget(Paragraph::new(Line::from(spans)).style(base), text);
 }
 
 fn draw_panes(f: &mut Frame, app: &mut App, area: Rect) {
     app.chat_height = area.height as usize;
     if app.panes.is_empty() {
-        let lines = welcome(app, area.width as usize);
+        let lines = welcome(app, area);
         f.render_widget(Paragraph::new(lines), area);
         return;
     }
@@ -772,11 +778,13 @@ fn draw_panes(f: &mut Frame, app: &mut App, area: Rect) {
         let theme = app.theme.clone();
         let preview = app.settings.tool_preview_lines;
         let server = ServerToolStyle::from_options(&app.options);
-        let welcome_lines = welcome(app, areas[i].width as usize);
-        let p = &mut app.panes[i];
         let cursor_here = tfocus && focused;
         let inner = if multi {
-            let title = format!(" {} {} ", status_icon(p.status, spin), p.name);
+            let title = format!(
+                " {} {} ",
+                status_icon(app.panes[i].status, spin),
+                app.panes[i].name
+            );
             let block = border_block(&gb)
                 .border_style(Style::new().fg(if cursor_here {
                     theme.mode_transcript
@@ -795,6 +803,10 @@ fn draw_panes(f: &mut Frame, app: &mut App, area: Rect) {
         } else {
             areas[i]
         };
+        // Built for the pane's actual inner area, so a bordered multi-pane
+        // layout wraps and centers the welcome block inside its border.
+        let welcome_lines = welcome(app, inner);
+        let p = &mut app.panes[i];
         draw_chat(
             f,
             p,
@@ -822,7 +834,9 @@ fn draw_chat(
     cursor_here: bool,
     welcome_lines: &[Line<'static>],
 ) {
-    let width = inner.width.saturating_sub(1).max(10) as usize;
+    // Transcript rows start with a 2-column indent; keep 2 columns free on
+    // the right as well.
+    let width = inner.width.saturating_sub(2).max(10) as usize;
     let has = p.events.iter().any(visible) || p.streaming.is_some();
     let total = if has {
         layout_pane(p, width, theme, preview, server, spin);
@@ -1494,8 +1508,21 @@ fn render_streaming(s: &str, activity: &str, width: usize, spin: &str, t: &Theme
     } else {
         markdown_lines(s, width, Style::new().fg(t.fg), out, t);
         if let Some(last) = out.lines.last_mut() {
-            last.spans
-                .push(Span::styled("▍", Style::new().fg(t.assistant)));
+            let cursor = Span::styled("▍", Style::new().fg(t.assistant));
+            let used: usize = last.spans.iter().map(|s| s.content.width()).sum();
+            if used < width {
+                last.spans.push(cursor);
+            } else {
+                // The last row is full: the cursor goes on a new row, still
+                // inside the margins.
+                let chrome = out.rows.last().map_or(2, |r| r.chrome);
+                out.push(
+                    Line::from(vec![Span::raw(" ".repeat(chrome)), cursor]),
+                    chrome,
+                    RowKind::Text,
+                );
+                out.cont(false);
+            }
         }
     }
 }
@@ -1648,73 +1675,224 @@ fn plain_lines(text: &str, width: usize, style: Style, prefix: &str, kind: RowKi
     }
 }
 
-fn welcome(app: &App, width: usize) -> Vec<Line<'static>> {
+/// One row of the welcome block before it is placed: its spans and whether it
+/// is centered on its own (title, body, custom help line) or part of the
+/// left-aligned shortcut table.
+struct WelcomeRow {
+    spans: Vec<Span<'static>>,
+    centered: bool,
+}
+
+impl WelcomeRow {
+    fn blank() -> Self {
+        Self {
+            spans: vec![],
+            centered: true,
+        }
+    }
+
+    fn width(&self) -> usize {
+        self.spans.iter().map(|s| s.content.width()).sum()
+    }
+}
+
+/// Split styled spans into pieces of at most `width` columns, breaking at
+/// spaces where possible (a word longer than the width is split hard).
+fn wrap_spans(spans: &[Span<'static>], width: usize) -> Vec<Vec<Span<'static>>> {
+    let width = width.max(1);
+    let chars: Vec<(char, Style)> = spans
+        .iter()
+        .flat_map(|s| s.content.chars().map(move |c| (c, s.style)))
+        .collect();
+    let text: String = chars.iter().map(|(c, _)| *c).collect();
+    let rows = crate::wrap::wrap_line(&text, width);
+    let mut out = vec![];
+    let mut pos = 0usize; // index into chars
+    for row in rows {
+        let want: Vec<char> = row.chars().collect();
+        // Skip characters dropped by wrapping (the break spaces).
+        while pos < chars.len() && !want.is_empty() && chars[pos].0 != want[0] {
+            pos += 1;
+        }
+        let mut pieces: Vec<Span<'static>> = vec![];
+        for _ in &want {
+            if pos >= chars.len() {
+                break;
+            }
+            let (c, st) = chars[pos];
+            pos += 1;
+            match pieces.last_mut() {
+                Some(last) if last.style == st => last.content.to_mut().push(c),
+                _ => pieces.push(Span::styled(c.to_string(), st)),
+            }
+        }
+        out.push(pieces);
+    }
+    if out.is_empty() {
+        out.push(vec![]);
+    }
+    out
+}
+
+/// Widest a centered welcome paragraph gets before it wraps.
+const WELCOME_MEASURE: usize = 60;
+
+/// The empty screen, Neovim's intro style: a title, the welcome paragraph,
+/// and aligned shortcut rows, centered as one block in `area`.
+fn welcome(app: &App, area: Rect) -> Vec<Line<'static>> {
+    let (width, height) = (area.width as usize, area.height as usize);
+    if width == 0 || height == 0 {
+        return vec![];
+    }
     let t = &app.theme;
     let dim = Style::new().fg(t.muted);
     let key = Style::new().fg(t.accent).add_modifier(Modifier::BOLD);
-    let mut out = vec![
-        Line::raw(""),
-        Line::from(vec![
-            Span::styled(
-                "  clanker ",
-                Style::new().fg(t.accent).add_modifier(Modifier::BOLD),
-            ),
+    let text = Style::new().fg(t.fg);
+    // Keep a column of air on each side when there is room.
+    let avail = if width > 4 { width - 2 } else { width };
+
+    let mut rows: Vec<WelcomeRow> = vec![WelcomeRow {
+        spans: vec![
+            Span::styled("clanker ", key),
+            Span::styled("— ", dim),
             Span::styled(format!("v{}", env!("CARGO_PKG_VERSION")), dim),
-        ]),
-        Line::raw(""),
-    ];
+        ],
+        centered: true,
+    }];
     if !app.ready {
-        out.push(Line::from(Span::styled("  loading config…", dim)));
-        return out;
-    }
-    if !app.settings.welcome.is_empty() {
-        let mut tmp = Out::default();
-        plain_lines(
-            &app.settings.welcome,
-            width,
-            Style::new().fg(t.fg),
-            "  ",
-            RowKind::Text,
-            &mut tmp,
-        );
-        out.extend(tmp.lines);
-        out.push(Line::raw(""));
-    }
-    let mut hs = vec![Span::raw("  ")];
-    for (k, d) in hints(app).into_iter().take(6) {
-        hs.push(Span::styled(k, key));
-        hs.push(Span::styled(format!(" {d}   "), dim));
-    }
-    if hs.len() > 1 {
-        out.push(Line::from(hs));
-    }
-    let cp = app.cmd_prefix().to_string();
-    match &app.options["text.welcome"] {
-        serde_json::Value::Bool(false) => {}
-        serde_json::Value::String(s) => {
-            out.push(Line::from(Span::styled(format!("  {}", app.subst(s)), dim)))
+        rows.push(WelcomeRow::blank());
+        rows.push(WelcomeRow {
+            spans: vec![Span::styled("loading config…", dim)],
+            centered: true,
+        });
+    } else {
+        if !app.settings.welcome.is_empty() {
+            rows.push(WelcomeRow::blank());
+            for l in app.settings.welcome.split('\n') {
+                rows.push(WelcomeRow {
+                    spans: vec![Span::styled(l.to_string(), text)],
+                    centered: true,
+                });
+            }
         }
-        _ if app.vim.is_some() => out.push(Line::from(vec![
-            Span::styled("  Press ", dim),
-            Span::styled("i", key),
-            Span::styled(" to type, ", dim),
-            Span::styled("Esc", key),
-            Span::styled(" then ", dim),
-            Span::styled("Enter", key),
-            Span::styled(" to send · ", dim),
-            Span::styled(cp, key),
-            Span::styled(" for commands", dim),
-        ])),
-        _ => out.push(Line::from(vec![
-            Span::styled("  Type a message and press ", dim),
-            Span::styled("Enter", key),
-            Span::styled(" · ", dim),
-            Span::styled(cp, key),
-            Span::styled(" for commands · ", dim),
-            Span::styled("Alt+Enter", key),
-            Span::styled(" for a newline", dim),
-        ])),
+        let cp = app.cmd_prefix();
+        // (key, description) of the shortcut table.
+        let mut table: Vec<(String, String)> = vec![];
+        let mut custom: Option<String> = None;
+        let mut default_help = true;
+        match &app.options["text.welcome"] {
+            serde_json::Value::Bool(false) => default_help = false,
+            serde_json::Value::String(s) => {
+                default_help = false;
+                custom = Some(app.subst(s));
+            }
+            _ => {}
+        }
+        if default_help {
+            if app.vim.is_some() {
+                table.push(("i".into(), "to type".into()));
+                table.push(("Esc Enter".into(), "to send".into()));
+            } else {
+                table.push(("Enter".into(), "to send".into()));
+                table.push(("Alt+Enter".into(), "for a newline".into()));
+            }
+            table.push((format!("{cp}help"), "for help".into()));
+            table.push((format!("{cp}quit"), "to quit".into()));
+        }
+        let help_rows = table.len();
+        // The key hints (`text.hints`, else the mappings' descriptions).
+        for (k, d) in hints(app).into_iter().take(6) {
+            table.push((k, d));
+        }
+        if let Some(c) = custom {
+            rows.push(WelcomeRow::blank());
+            for l in c.split('\n') {
+                rows.push(WelcomeRow {
+                    spans: vec![Span::styled(l.to_string(), dim)],
+                    centered: true,
+                });
+            }
+        }
+        if !table.is_empty() {
+            rows.push(WelcomeRow::blank());
+        }
+        let kw = table.iter().map(|(k, _)| k.width()).max().unwrap_or(0);
+        let lead = if default_help { "type  " } else { "" };
+        for (i, (k, d)) in table.into_iter().enumerate() {
+            let is_help = i < help_rows;
+            let pad = kw.saturating_sub(k.width());
+            let mut spans = vec![];
+            if is_help {
+                spans.push(Span::styled("type  ", dim));
+            } else {
+                // Hint rows line their keys up with the shortcut keys.
+                spans.push(Span::raw(" ".repeat(lead.width())));
+            }
+            spans.push(Span::styled(k, key));
+            spans.push(Span::raw(" ".repeat(pad)));
+            spans.push(Span::styled(format!("   {d}"), dim));
+            rows.push(WelcomeRow {
+                spans,
+                centered: false,
+            });
+        }
     }
+
+    // Wrap rows that are too wide, keeping each row's alignment. Centered
+    // prose also wraps to a readable measure, so a long paragraph does not
+    // stretch across a wide pane and push the block to the edges.
+    let measure = avail.min(WELCOME_MEASURE);
+    let mut placed: Vec<WelcomeRow> = vec![];
+    for r in rows {
+        let limit = if r.centered { measure } else { avail };
+        if r.width() <= limit {
+            placed.push(r);
+            continue;
+        }
+        for spans in wrap_spans(&r.spans, limit) {
+            placed.push(WelcomeRow {
+                spans,
+                centered: r.centered,
+            });
+        }
+    }
+    let block_w = placed.iter().map(|r| r.width()).max().unwrap_or(0);
+    let table_w = placed
+        .iter()
+        .filter(|r| !r.centered)
+        .map(|r| r.width())
+        .max()
+        .unwrap_or(0);
+    let block_x = width.saturating_sub(block_w) / 2;
+    let mut lines: Vec<Line<'static>> = placed
+        .into_iter()
+        .map(|r| {
+            // Centered rows and the shortcut table (as one unit) are each
+            // centered within the block.
+            let x = block_x
+                + if r.centered {
+                    block_w.saturating_sub(r.width()) / 2
+                } else {
+                    block_w.saturating_sub(table_w) / 2
+                };
+            let mut spans = vec![];
+            if x > 0 {
+                spans.push(Span::raw(" ".repeat(x)));
+            }
+            spans.extend(r.spans);
+            Line::from(spans)
+        })
+        .collect();
+    // Center vertically; when the block is taller than the pane keep the
+    // top (the title) and drop rows from the bottom.
+    if lines.len() > height {
+        lines.truncate(height);
+        return lines;
+    }
+    let top = (height - lines.len()) / 2;
+    let mut out = vec![Line::raw(""); top];
+    out.append(&mut lines);
+    out.resize(height, Line::raw(""));
     out
 }
 
@@ -1874,6 +2052,10 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
                 .add_modifier(Modifier::BOLD)
         }
     };
+    let badge_first = app.focused_def().is_some() || app.tstate().is_some() || app.vim.is_some();
+    if badge_first {
+        left.push(Span::raw(" "));
+    }
     if let Some(d) = app.focused_def() {
         let tpl = app.options["text.badges"]["pane"]
             .as_str()
@@ -1996,6 +2178,13 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
             format!(" {d}  "),
             Style::new().fg(t.status_fg),
         ));
+    }
+    if let Some(last) = right.last_mut() {
+        if last.content.ends_with(' ') {
+            let mut c = last.content.to_string();
+            c.pop();
+            last.content = c.into();
+        }
     }
     let rw: usize = right.iter().map(|s| s.content.width()).sum();
     let lw: usize = left.iter().map(|s| s.content.width()).sum();
@@ -2331,9 +2520,16 @@ fn hint_keys(
     app: &App,
 ) -> impl Iterator<Item = &(Vec<crate::keys::KeyBinding>, crate::harness::front::UiKey)> {
     let mut seen = std::collections::HashSet::new();
-    app.mode_maps()
-        .iter()
-        .filter(move |(_, k)| !k.desc.is_empty() && seen.insert(k.desc.clone()))
+    let vim = app.vim.is_some();
+    app.mode_maps().iter().filter(move |(b, k)| {
+        // Vim mode lists its own keys: leave function keys (F1-F12, with
+        // any modifiers) out, so a Vim equivalent with the same
+        // description (such as <leader>t for F4) can take the slot.
+        let fkey = vim
+            && b.iter()
+                .any(|k| matches!(k.code, crossterm::event::KeyCode::F(_)));
+        !fkey && !k.desc.is_empty() && seen.insert(k.desc.clone())
+    })
 }
 
 fn kb(e: &crossterm::event::KeyEvent) -> crate::keys::KeyBinding {
@@ -2389,4 +2585,484 @@ fn draw_which_key(f: &mut Frame, app: &App, chat: Rect, pending: &str, items: &[
         lines.push(Line::from(spans));
     }
     f.render_widget(Paragraph::new(lines), inner);
+}
+
+#[cfg(test)]
+mod welcome_tests {
+    use super::*;
+    use crate::harness::front::{FrontEvent, UiOp};
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+
+    const BODY: &str = "Bring-your-own-key chat. No code execution: the assistant can only search and read the web and set reminders.";
+
+    fn app() -> App {
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        std::mem::forget(_rx);
+        let mut app = App::new(tx);
+        app.on_front(FrontEvent::Ready {
+            config: String::new(),
+            generation: 1,
+        });
+        app.on_ui(UiOp::Settings {
+            value: serde_json::json!({ "welcome": BODY }),
+        });
+        app
+    }
+
+    fn vim(app: &mut App) {
+        app.on_ui(UiOp::Options {
+            values: serde_json::json!({ "editor.mode": "vim" }),
+        });
+    }
+
+    fn screen(app: &mut App, w: u16, h: u16) -> Vec<String> {
+        let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+        term.draw(|f| crate::view::draw(f, app)).unwrap();
+        let buf = term.backend().buffer().clone();
+        (0..h)
+            .map(|y| {
+                (0..w)
+                    .map(|x| buf[(x, y)].symbol())
+                    .collect::<String>()
+                    .trim_end()
+                    .to_string()
+            })
+            .collect()
+    }
+
+    fn row_with<'a>(s: &'a [String], needle: &str) -> &'a str {
+        s.iter()
+            .find(|l| l.contains(needle))
+            .unwrap_or_else(|| panic!("no {needle:?} in:\n{}", s.join("\n")))
+    }
+
+    /// Column (in chars) where ~needle~ starts in ~line~.
+    fn col(line: &str, needle: &str) -> usize {
+        let b = line.find(needle).expect(needle);
+        line[..b].chars().count()
+    }
+
+    #[test]
+    fn welcome_standard_mode_is_centered_and_aligned() {
+        let mut a = app();
+        let s = screen(&mut a, 90, 28);
+        let all = s.join("\n");
+        let title = row_with(&s, "clanker — v");
+        let t = col(title, "clanker — v");
+        let tw = "clanker — v".chars().count() + env!("CARGO_PKG_VERSION").len();
+        assert!((t as i64 - (90 - tw as i64) / 2).abs() <= 1, "{all}");
+        let rows: Vec<&str> = s
+            .iter()
+            .filter(|l| l.contains("type  "))
+            .map(|s| s.as_str())
+            .collect();
+        assert_eq!(rows.len(), 4, "{all}");
+        let c = col(rows[0], "type");
+        for r in &rows {
+            assert_eq!(col(r, "type"), c, "{all}");
+        }
+        for (r, k, d) in [
+            (rows[0], "Enter", "to send"),
+            (rows[1], "Alt+Enter", "for a newline"),
+            (rows[2], "/help", "for help"),
+            (rows[3], "/quit", "to quit"),
+        ] {
+            assert!(r.contains(k), "{r}");
+            assert!(r.trim_end().ends_with(d), "{r}");
+        }
+        // Descriptions share one column.
+        let d0 = col(rows[0], "to send");
+        assert_eq!(col(rows[1], "for a newline"), d0);
+        assert_eq!(col(rows[2], "for help"), d0);
+        // The table is centered as a unit.
+        let right = 90 - rows[1].chars().count();
+        assert!(
+            (c as i64 - right as i64).abs() <= 2,
+            "left {c} right {right}\n{all}"
+        );
+        // Vertically centered in the chat area: similar blank space above and below.
+        let first = s.iter().position(|l| l.contains("clanker — v")).unwrap();
+        let last = s
+            .iter()
+            .rposition(|l| l.contains("F3") || l.contains("to quit"))
+            .unwrap();
+        let bottom = s.iter().position(|l| l.starts_with('╭')).unwrap();
+        assert!(first > 1, "{all}");
+        assert!(
+            ((first - 1) as i64 - (bottom - 1 - last) as i64).abs() <= 2,
+            "{all}"
+        );
+        // No forced left indent.
+        assert!(!all.contains("  clanker v"), "{all}");
+    }
+
+    #[test]
+    fn welcome_vim_mode_lists_vim_keys() {
+        let mut a = app();
+        vim(&mut a);
+        let s = screen(&mut a, 80, 24);
+        let all = s.join("\n");
+        for needle in ["type  i ", "to type", "Esc Enter", ":help", ":quit"] {
+            assert!(all.contains(needle), "{needle}\n{all}");
+        }
+        assert!(!all.contains("/help"), "{all}");
+    }
+
+    #[test]
+    fn welcome_hints_follow_text_hints() {
+        let mut a = app();
+        a.on_ui(UiOp::Options {
+            values: serde_json::json!({ "text.hints": [{ "key": "<C-p>", "desc": "commands" }] }),
+        });
+        let s = screen(&mut a, 80, 24).join("\n");
+        assert!(
+            row_with(&screen(&mut a, 80, 24), "commands").contains("<C-p>"),
+            "{s}"
+        );
+        a.on_ui(UiOp::Options {
+            values: serde_json::json!({ "text.hints": false }),
+        });
+        let s = screen(&mut a, 80, 24).join("\n");
+        // (The input placeholder also says "commands".)
+        assert!(
+            !s.lines()
+                .any(|l| l.contains("commands") && !l.starts_with('│')),
+            "{s}"
+        );
+        assert!(s.contains("for help"), "{s}");
+    }
+
+    #[test]
+    fn welcome_custom_texts_and_hidden_help() {
+        let mut a = app();
+        a.on_ui(UiOp::Settings {
+            value: serde_json::json!({ "welcome": "My own greeting" }),
+        });
+        a.on_ui(UiOp::Options {
+            values: serde_json::json!({ "text.welcome": "Hello! {cmd}help lists everything." }),
+        });
+        let s = screen(&mut a, 80, 24);
+        let all = s.join("\n");
+        assert!(all.contains("My own greeting"), "{all}");
+        assert!(!all.contains("Bring-your-own-key"), "{all}");
+        let custom = row_with(&s, "Hello! /help lists everything.");
+        let c = col(custom, "Hello!");
+        let right = 80 - custom.chars().count();
+        assert!((c as i64 - right as i64).abs() <= 1, "{all}");
+        assert!(!all.contains("type  "), "{all}");
+
+        a.on_ui(UiOp::Options {
+            values: serde_json::json!({ "text.welcome": false }),
+        });
+        let all = screen(&mut a, 80, 24).join("\n");
+        assert!(!all.contains("Hello!"), "{all}");
+        assert!(!all.contains("type  "), "{all}");
+        assert!(all.contains("My own greeting"), "{all}");
+
+        // An empty ui.welcome hides the paragraph.
+        a.on_ui(UiOp::Settings {
+            value: serde_json::json!({ "welcome": "" }),
+        });
+        let all = screen(&mut a, 80, 24).join("\n");
+        assert!(!all.contains("My own greeting"), "{all}");
+        assert!(all.contains("clanker — v"), "{all}");
+    }
+
+    #[test]
+    fn welcome_loading_before_config_is_ready() {
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut a = App::new(tx);
+        let s = screen(&mut a, 80, 24);
+        let all = s.join("\n");
+        assert!(all.contains("loading config…"), "{all}");
+        assert!(!all.contains("type  "), "{all}");
+        let l = row_with(&s, "loading config…");
+        let c = col(l, "loading");
+        assert!(
+            (c as i64 - (80 - l.chars().count()) as i64).abs() <= 1,
+            "{all}"
+        );
+    }
+
+    #[test]
+    fn welcome_ascii_glyphs() {
+        let mut a = app();
+        a.on_ui(UiOp::Options {
+            values: serde_json::json!({ "glyphs": "ascii" }),
+        });
+        let all = screen(&mut a, 80, 24).join("\n");
+        assert!(all.contains("clanker - v"), "{all}");
+        assert!(all.is_ascii(), "{all}");
+    }
+
+    #[test]
+    fn welcome_tiny_terminal_keeps_the_title() {
+        for (w, h) in [(30, 6), (20, 5), (12, 4), (8, 3), (3, 3), (1, 1)] {
+            let mut a = app();
+            let all = screen(&mut a, w, h).join("\n");
+            if w >= 20 {
+                assert!(all.contains("clanker"), "{w}x{h}\n{all}");
+            }
+            let mut a = app();
+            vim(&mut a);
+            let _ = screen(&mut a, w, h);
+        }
+    }
+
+    #[test]
+    fn welcome_multi_pane_uses_the_inner_bordered_area() {
+        let mut a = app();
+        a.load_pane_for_test("r1", "one", vec![]);
+        a.load_pane_for_test("r2", "two", vec![]);
+        let s = screen(&mut a, 80, 24);
+        let all = s.join("\n");
+        // Both panes are bordered and empty: each shows the title.
+        assert_eq!(all.matches("clanker — v").count(), 2, "{all}");
+        // Every welcome row stays inside the left pane's border (columns 1..39).
+        for l in &s {
+            if l.contains("type") || l.contains("Bring") || l.contains("reminders") {
+                assert!(l.starts_with('│'), "{l}\n{all}");
+                let left: String = l.chars().skip(1).take(38).collect();
+                let right: String = l.chars().skip(41).take(38).collect();
+                assert_eq!(left.trim(), right.trim(), "{l}\n{all}");
+            }
+        }
+    }
+
+    #[test]
+    fn welcome_wrap_spans_keeps_styles() {
+        let a = Style::new().add_modifier(Modifier::BOLD);
+        let b = Style::new();
+        let spans = vec![
+            Span::styled("type  ", b),
+            Span::styled("Enter", a),
+            Span::styled("   to send", b),
+        ];
+        let rows = wrap_spans(&spans, 10);
+        let joined: Vec<String> = rows
+            .iter()
+            .map(|r| r.iter().map(|s| s.content.as_ref()).collect())
+            .collect();
+        assert!(joined.len() > 1, "{joined:?}");
+        assert_eq!(
+            joined.join(" ").split_whitespace().collect::<Vec<_>>(),
+            ["type", "Enter", "to", "send"]
+        );
+        let enter: Vec<_> = rows
+            .iter()
+            .flatten()
+            .filter(|s| s.content.contains("Enter"))
+            .collect();
+        assert!(enter.iter().all(|s| s.style == a));
+    }
+}
+
+#[cfg(test)]
+mod symmetry_tests {
+    use super::*;
+    use crate::harness::events::{Event, EventBody};
+    use crate::harness::front::{FrontEvent, KeyTarget, Segment, UiKey, UiOp};
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+    use ratatui::buffer::Buffer;
+
+    fn app() -> App {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        std::mem::forget(rx);
+        let mut app = App::new(tx);
+        app.on_front(FrontEvent::Ready {
+            config: String::new(),
+            generation: 1,
+        });
+        app
+    }
+
+    fn key(mode: &str, key: &str, desc: &str) -> UiKey {
+        UiKey {
+            mode: mode.into(),
+            key: key.into(),
+            desc: desc.into(),
+            target: KeyTarget::Builtin("help".into()),
+            remap: false,
+        }
+    }
+
+    fn buf(app: &mut App, w: u16, h: u16) -> Buffer {
+        let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+        term.draw(|f| crate::view::draw(f, app)).unwrap();
+        term.backend().buffer().clone()
+    }
+
+    fn rows(b: &Buffer) -> Vec<String> {
+        (0..b.area.height)
+            .map(|y| {
+                (0..b.area.width)
+                    .map(|x| b[(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .collect()
+    }
+
+    /// First and last column in [x0, x1) of row y that is not blank.
+    fn ink(b: &Buffer, y: u16, x0: u16, x1: u16) -> Option<(u16, u16)> {
+        let xs: Vec<u16> = (x0..x1)
+            .filter(|&x| {
+                let c = &b[(x, y)];
+                c.symbol() != " " || c.bg != ratatui::style::Color::Reset
+            })
+            .collect();
+        Some((*xs.first()?, *xs.last()?))
+    }
+
+    #[test]
+    fn vim_mode_hides_default_function_key_hints_but_standard_keeps_them() {
+        for vim in [false, true] {
+            let mut a = app();
+            a.on_ui(UiOp::Settings {
+                value: serde_json::json!({ "welcome": "Hello there" }),
+            });
+            let m = if vim { "n" } else { "e" };
+            if vim {
+                a.on_ui(UiOp::Options {
+                    values: serde_json::json!({ "editor.mode": "vim" }),
+                });
+            }
+            a.on_ui(UiOp::Keymaps {
+                items: vec![
+                    key(m, "<C-k>", "transcript"),
+                    key(m, "<F1>", "help"),
+                    key(m, "<C-p>", "commands"),
+                    key(m, "<F2>", "model"),
+                    key(m, "<F3>", "chats"),
+                    key(m, "<F4>", "theme"),
+                    key(m, "<S-F6>", "previous pane"),
+                    key(m, "<C-F12>", "twelfth"),
+                    key(m, "<Space>t", "theme"),
+                ],
+            });
+            let s = rows(&buf(&mut a, 120, 30)).join("\n");
+            for f in ["F1", "F2", "F3", "F4"] {
+                assert_eq!(s.contains(f), !vim, "vim={vim} {f}\n{s}");
+            }
+            if vim {
+                // The Vim equivalent takes the function key's slot, and the
+                // later function-key hints stay hidden too.
+                assert!(s.contains("theme"), "{s}");
+                for f in ["F6", "F12", "previous pane", "twelfth"] {
+                    assert!(!s.contains(f), "{f}\n{s}");
+                }
+            } else {
+                assert!(s.contains("previous pane") || s.contains("theme"), "{s}");
+            }
+            assert!(s.contains("transcript") && s.contains("commands"), "{s}");
+        }
+    }
+
+    #[test]
+    fn custom_text_hints_are_shown_as_configured_in_vim_mode() {
+        let mut a = app();
+        a.on_ui(UiOp::Options {
+            values: serde_json::json!({ "editor.mode": "vim", "text.hints": [{ "key": "<F1>", "desc": "help" }] }),
+        });
+        let s = rows(&buf(&mut a, 100, 30)).join("\n");
+        assert!(s.contains("<F1>"), "{s}");
+    }
+
+    fn ev(seq: u64, user: bool, text: &str) -> Event {
+        Event {
+            run_id: String::new(),
+            seq,
+            ts: 0,
+            body: if user {
+                EventBody::UserMessage {
+                    text: text.into(),
+                    source: String::new(),
+                    attachments: vec![],
+                }
+            } else {
+                EventBody::ModelResponse {
+                    original: None,
+                    provider: "p".into(),
+                    model: "m".into(),
+                    text: text.into(),
+                    tool_calls: vec![],
+                    usage: Default::default(),
+                }
+            },
+        }
+    }
+
+    #[test]
+    fn transcript_has_two_column_margins_on_both_sides() {
+        let fence = "~F~";
+        // Unbroken runs fill every row up to the wrap width.
+        let long = "abcdefghij".repeat(40);
+        let code = format!(
+            "Intro paragraph that is long enough to wrap across the pane several times: {long}\n\n{fence}rust\nlet x = \"{}\";\n{fence}\n\nDone.",
+            "c".repeat(200)
+        )
+        .replace(fence, "```");
+        let mut a = app();
+        a.load_pane_for_test("r1", "chat", vec![ev(1, true, &long), ev(2, false, &code)]);
+        let w = 90u16;
+        let b = buf(&mut a, w, 40);
+        let r = rows(&b);
+        let all = r.join("\n");
+        let mut checked_text = 0;
+        let mut checked_code = 0;
+        for (yi, line) in r.iter().enumerate() {
+            let y = yi as u16;
+            if yi == 0 || line.starts_with('╭') || line.starts_with('│') || line.starts_with('╰')
+            {
+                continue;
+            }
+            let Some((first, last)) = ink(&b, y, 0, w) else {
+                continue;
+            };
+            assert!(last <= w - 3, "row reaches {last}\n{line}\n{all}");
+            if line.contains('│') {
+                assert_eq!(first, 2, "{line}\n{all}");
+                assert!(last <= w - 3, "code ends at {last}\n{line}\n{all}");
+                if last == w - 3 {
+                    checked_code += 1;
+                }
+            } else if line.trim_end().chars().count() as u16 >= w - 3 {
+                assert_eq!(first, 2, "{line}\n{all}");
+                assert_eq!(last, w - 3, "row ends at {last}\n{line}\n{all}");
+                checked_text += 1;
+            }
+        }
+        assert!(checked_text > 0 && checked_code > 0, "{all}");
+    }
+
+    #[test]
+    fn header_and_footer_keep_one_column_on_the_right() {
+        let mut a = app();
+        a.on_ui(UiOp::Status {
+            segments: vec![Segment {
+                text: "x".repeat(200),
+                style: String::new(),
+                badge: false,
+            }],
+        });
+        let w = 60u16;
+        let b = buf(&mut a, w, 20);
+        let h = b.area.height;
+        assert_eq!(b[(w - 1, 0)].symbol(), " ");
+        assert_ne!(b[(w - 2, 0)].symbol(), " ");
+        let last = rows(&b)[h as usize - 1].clone();
+        assert!(last.ends_with(' '), "{last:?}");
+
+        let mut a = app();
+        a.on_ui(UiOp::Options {
+            values: serde_json::json!({ "editor.mode": "vim" }),
+        });
+        let r = rows(&buf(&mut a, w, 20));
+        let f = r.last().unwrap();
+        assert!(
+            f.starts_with("  NORMAL ") || f.starts_with("  INSERT "),
+            "{f:?}"
+        );
+    }
 }

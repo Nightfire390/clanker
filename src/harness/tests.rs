@@ -3385,7 +3385,8 @@ fn v011_defaults_declare_the_builtin_layout_and_switch() {
     assert_eq!(o.json("state/clanker.layout.json"), "zen");
     let (_, screen) = v011_front(&o, 60, 12);
     // no header row on top, the input box is the last thing (no footer)
-    assert!(screen.lines().next().unwrap().trim().is_empty(), "{screen}");
+    let first = screen.lines().next().unwrap();
+    assert!(!first.contains("tools") && !first.contains('│'), "{screen}");
     assert!(screen.lines().last().unwrap().starts_with('╰'), "{screen}");
 }
 

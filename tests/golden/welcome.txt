@@ -1,8 +1,5 @@
  openai/gpt │  chat                                                             
                                                                                 
-  clanker v0.10.0                                                               
-                                                                                
-  loading config…                                                               
                                                                                 
                                                                                 
                                                                                 
@@ -10,6 +7,9 @@
                                                                                 
                                                                                 
                                                                                 
+                                clanker — v0.10.0                               
+                                                                                
+                                loading config…                                 
                                                                                 
                                                                                 
                                                                                 

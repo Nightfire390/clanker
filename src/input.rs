@@ -169,46 +169,126 @@ impl Input {
         (r, c, s)
     }
 
-    /// Char-wrap the text to `width` columns. Returns rows and the cursor (row, col).
+    /// Word-wrap the text to `width` columns: a word that does not fit moves
+    /// whole to the next row, and only a word wider than `width` is split by
+    /// characters. Returns rows and the cursor (row, col).
     pub fn layout(&self, width: usize) -> (Vec<String>, (usize, usize)) {
-        let width = width.max(1);
-        let mut rows: Vec<String> = Vec::new();
+        let rows = self.visual_rows(width);
+        let cursor = self.cursor.min(self.text.len());
         let mut cur = (0, 0);
-        let mut offset = 0;
-        for line in self.text.split('\n') {
-            let mut row = String::new();
-            let mut w = 0;
-            let mut pos = offset;
-            for ch in line.chars() {
-                let cw = ch.width().unwrap_or(0);
-                if w + cw > width && w > 0 {
-                    rows.push(std::mem::take(&mut row));
-                    w = 0;
-                }
-                if pos == self.cursor {
-                    cur = (rows.len(), w);
-                }
-                row.push(ch);
-                w += cw;
-                pos += ch.len_utf8();
+        for (i, r) in rows.iter().enumerate() {
+            if r.start <= cursor && cursor < r.end {
+                cur = (i, col_of(&self.text[r.start..cursor]));
+                break;
             }
-            let mut extra = false;
-            if pos == self.cursor {
-                if w >= width {
-                    cur = (rows.len() + 1, 0);
-                    extra = true;
+            if cursor == r.end {
+                // End of a row: stay on it unless it is full and the text
+                // goes on (the next character starts the next row).
+                let full = col_of(&self.text[r.start..r.end]) >= width.max(1);
+                if cursor < self.text.len() && !r.newline_end && !full {
+                    cur = (i, col_of(&self.text[r.start..cursor]));
+                } else if cursor < self.text.len() && !r.newline_end {
+                    continue;
+                } else if full && (!r.newline_end || cursor == self.text.len()) {
+                    cur = (i + 1, 0);
                 } else {
-                    cur = (rows.len(), w);
+                    cur = (i, col_of(&self.text[r.start..cursor]));
+                }
+                break;
+            }
+        }
+        let mut out: Vec<String> = rows
+            .iter()
+            .map(|r| self.text[r.start..r.end].to_string())
+            .collect();
+        if cur.0 >= out.len() {
+            out.push(String::new());
+        }
+        (out, cur)
+    }
+
+    /// Visual rows of the whole text, as byte ranges.
+    fn visual_rows(&self, width: usize) -> Vec<VRow> {
+        let width = width.max(1);
+        let t = &self.text;
+        let mut rows = Vec::new();
+        let mut offset = 0;
+        for line in t.split('\n') {
+            wrap_logical(t, offset, offset + line.len(), width, &mut rows);
+            offset += line.len() + 1;
+        }
+        rows
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct VRow {
+    start: usize,
+    end: usize,
+    /// The row ends at an explicit newline (or the end of the text).
+    newline_end: bool,
+}
+
+fn col_of(s: &str) -> usize {
+    s.chars().map(|c| c.width().unwrap_or(0)).sum()
+}
+
+/// Wrap the logical line `t[start..end]` into visual rows.
+fn wrap_logical(t: &str, start: usize, end: usize, width: usize, rows: &mut Vec<VRow>) {
+    let line = &t[start..end];
+    let mut row_start = start;
+    let mut w = 0usize; // width of the current row so far
+    // Start of the word currently being scanned (byte offset), if in a word.
+    let mut word_start: Option<usize> = None;
+    let mut word_w = 0usize;
+    let push = |rows: &mut Vec<VRow>, s: usize, e: usize| {
+        rows.push(VRow {
+            start: s,
+            end: e,
+            newline_end: false,
+        })
+    };
+    for (i, ch) in line.char_indices() {
+        let at = start + i;
+        let cw = ch.width().unwrap_or(0);
+        let space = ch == ' ' || ch == '\t';
+        if !space && word_start.is_none() {
+            word_start = Some(at);
+            word_w = 0;
+        }
+        if space {
+            word_start = None;
+        }
+        if w + cw > width && w > 0 {
+            match word_start {
+                // Move the whole word down if it started on this row and
+                // there is something before it.
+                Some(ws) if !space && ws > row_start => {
+                    push(rows, row_start, ws);
+                    row_start = ws;
+                    w = word_w;
+                }
+                _ => {
+                    push(rows, row_start, at);
+                    row_start = at;
+                    w = 0;
+                    if !space {
+                        word_start = Some(at);
+                        word_w = 0;
+                    }
                 }
             }
-            rows.push(row);
-            if extra {
-                rows.push(String::new());
-            }
-            offset = pos + 1;
         }
-        (rows, cur)
+        w += cw;
+        if !space {
+            word_w += cw;
+        }
     }
+    rows.push(VRow {
+        start: row_start,
+        end,
+        newline_end: true,
+    });
 }
 
 fn advance(text: &str, start: usize, end: usize, col: usize) -> usize {
@@ -271,5 +351,143 @@ mod tests {
         assert_eq!(cur, (1, 0));
         i.clear();
         assert_eq!(i.layout(10), (vec![String::new()], (0, 0)));
+    }
+}
+
+#[cfg(test)]
+mod word_wrap_tests {
+    use super::*;
+
+    fn lay(text: &str, cursor: usize, width: usize) -> (Vec<String>, (usize, usize)) {
+        let i = Input {
+            text: text.into(),
+            cursor,
+        };
+        i.layout(width)
+    }
+
+    #[test]
+    fn word_moves_whole_to_next_row() {
+        let t = "hello brave world";
+        let (rows, cur) = lay(t, t.len(), 12);
+        assert_eq!(rows, vec!["hello brave ", "world"]);
+        assert_eq!(cur, (1, 5));
+        // Cursor right after the moved word's first letters.
+        assert_eq!(lay(t, 12, 12).1, (1, 0)); // at 'w'
+        assert_eq!(lay(t, 11, 12).1, (0, 11)); // on the space before it
+        assert_eq!(lay(t, 13, 12).1, (1, 1));
+    }
+
+    #[test]
+    fn typing_past_width_moves_word_and_cursor_follows() {
+        let mut i = Input::default();
+        for c in "hello brave worl".chars() {
+            i.insert_char(c);
+        }
+        assert_eq!(i.layout(12).0, vec!["hello brave ", "worl"]);
+        i.insert_char('d');
+        let (rows, cur) = i.layout(12);
+        assert_eq!(rows, vec!["hello brave ", "world"]);
+        assert_eq!(cur, (1, 5));
+    }
+
+    #[test]
+    fn trailing_spaces_at_wrap_boundary() {
+        let t = "abcde   ";
+        let (rows, _) = lay(t, 0, 6);
+        assert_eq!(rows.concat(), t);
+        assert!(rows.iter().all(|r| col_of(r) <= 6), "{rows:?}");
+        let t = "abcd efgh   xy";
+        let (rows, _) = lay(t, 0, 7);
+        assert_eq!(rows.concat(), t);
+        assert!(rows.iter().all(|r| col_of(r) <= 7), "{rows:?}");
+    }
+
+    #[test]
+    fn empty_lines_and_explicit_newlines() {
+        let (rows, cur) = lay("", 0, 5);
+        assert_eq!((rows, cur), (vec![String::new()], (0, 0)));
+        let (rows, cur) = lay("ab\n\ncd ef", 4, 5);
+        assert_eq!(rows, vec!["ab", "", "cd ef"]);
+        assert_eq!(cur, (2, 0));
+        let (rows, cur) = lay("ab\n", 3, 5);
+        assert_eq!(rows, vec!["ab", ""]);
+        assert_eq!(cur, (1, 0));
+    }
+
+    #[test]
+    fn long_unbroken_word_splits_by_character() {
+        let t = "see https://example.com/very/long/path now";
+        let (rows, _) = lay(t, 0, 10);
+        assert_eq!(rows.concat(), t);
+        assert!(rows.iter().all(|r| col_of(r) <= 10), "{rows:?}");
+        assert_eq!(rows[0], "see ");
+        let t = "abcdefghijklmno";
+        let (rows, cur) = lay(t, t.len(), 5);
+        assert_eq!(rows, vec!["abcde", "fghij", "klmno", ""]);
+        assert_eq!(cur, (3, 0));
+    }
+
+    #[test]
+    fn wide_and_multibyte_characters() {
+        let t = "日本 語のテキスト emoji 😀😀 end";
+        for width in [4usize, 6, 9, 12] {
+            let (rows, _) = lay(t, 0, width);
+            assert_eq!(rows.concat(), t);
+            for r in &rows {
+                assert!(col_of(r) <= width.max(2), "w={width} {rows:?}");
+            }
+            // Every cursor position maps onto a row and a column inside it.
+            for (b, _) in t.char_indices().chain(std::iter::once((t.len(), ' '))) {
+                let (rows, (r, c)) = lay(t, b, width);
+                assert!(r < rows.len(), "b={b} w={width}");
+                assert!(c <= col_of(&rows[r]) + 1, "b={b} w={width} {rows:?} {c}");
+            }
+        }
+        let (rows, _) = lay("héllo wörld", 0, 7);
+        assert_eq!(rows, vec!["héllo ", "wörld"]);
+    }
+
+    #[test]
+    fn cursor_at_every_offset_is_consistent_with_rows() {
+        let t = "the quick brown fox jumps over the lazy dog";
+        let width = 10;
+        let (rows, _) = lay(t, 0, width);
+        assert_eq!(rows.concat(), t);
+        let mut start = 0;
+        let mut spans = vec![];
+        for r in &rows {
+            spans.push((start, start + r.len()));
+            start += r.len();
+        }
+        for b in 0..=t.len() {
+            let (_, (r, c)) = lay(t, b, width);
+            let (s, e) = spans[r.min(spans.len() - 1)];
+            if r < spans.len() {
+                assert!(
+                    s <= b && b <= e,
+                    "b={b} row={r} span={s}..{e} rows={rows:?}"
+                );
+                assert_eq!(c, col_of(&t[s..b.max(s)]));
+            }
+        }
+    }
+
+    #[test]
+    fn window_matches_full_layout_with_word_wrap() {
+        let mut i = Input::default();
+        i.set("alpha beta gamma delta\nsecond line with several words here\nthird one");
+        for c in 0..=i.text.len() {
+            if !i.text.is_char_boundary(c) {
+                continue;
+            }
+            i.cursor = c;
+            let (full, fc) = i.layout(11);
+            let (win, wc, base) = i.layout_window(11, 3);
+            let start = fc.0 - wc.0;
+            assert_eq!(&full[start..start + win.len()], &win[..], "cursor {c}");
+            assert_eq!(fc.1, wc.1);
+            assert!(base <= c);
+        }
     }
 }
