@@ -1203,6 +1203,13 @@ fn render_event(
     server: &ServerToolStyle,
     out: &mut Out,
 ) {
+    // Skip events the transcript never shows: non-fatal `Error`s (such as
+    // `tool:<name>`, already shown live and again as the failed `ToolResult`
+    // block) and custom events other than `context.trimmed`. Every variant
+    // `render_event` draws is accepted by `visible`, so nothing else is hidden.
+    if !visible(e) {
+        return;
+    }
     match &e.body {
         EventBody::UserMessage {
             text,
@@ -3050,5 +3057,92 @@ mod symmetry_tests {
             f.starts_with(" NORMAL ") || f.starts_with(" INSERT "),
             "{f:?}"
         );
+    }
+}
+
+#[cfg(test)]
+mod tool_error_tests {
+    use super::*;
+    use crate::harness::events::{Event, EventBody};
+    use crate::harness::front::FrontEvent;
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+
+    fn app() -> App {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        std::mem::forget(rx);
+        let mut app = App::new(tx);
+        app.on_front(FrontEvent::Ready {
+            config: String::new(),
+            generation: 1,
+        });
+        app
+    }
+
+    fn ev(seq: u64, body: EventBody) -> Event {
+        Event {
+            run_id: String::new(),
+            seq,
+            ts: 0,
+            body,
+        }
+    }
+
+    fn error(seq: u64, source: &str, message: &str, fatal: bool) -> Event {
+        ev(
+            seq,
+            EventBody::Error {
+                source: source.into(),
+                message: message.into(),
+                fatal,
+            },
+        )
+    }
+
+    /// Draw the transcript of `events` and return its rows as plain text.
+    fn screen(events: Vec<Event>) -> String {
+        let mut a = app();
+        a.load_pane_for_test("r1", "chat", events);
+        let mut term = Terminal::new(TestBackend::new(100, 30)).unwrap();
+        term.draw(|f| crate::view::draw(f, &mut a)).unwrap();
+        let b = term.backend().buffer().clone();
+        (0..b.area.height)
+            .map(|y| {
+                (0..b.area.width)
+                    .map(|x| b[(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    #[test]
+    fn failed_tool_call_shows_only_its_result_block() {
+        // A failing Lua tool records a non-fatal `tool:<name>` error and then
+        // the failed `ToolResult`; only the result block belongs on screen.
+        let s = screen(vec![
+            error(1, "tool:case_record", "error: unknown source_id: S1", false),
+            ev(
+                2,
+                EventBody::ToolResult {
+                    call_id: "c1".into(),
+                    name: "case_record".into(),
+                    content: "error: unknown source_id: S1".into(),
+                    is_error: true,
+                    original: None,
+                },
+            ),
+        ]);
+        assert!(s.contains("case_record failed"), "{s}");
+        assert!(s.contains("unknown source_id: S1"), "{s}");
+        assert!(!s.contains("Fatal error"), "{s}");
+        assert!(!s.contains("tool:case_record"), "{s}");
+    }
+
+    #[test]
+    fn fatal_error_is_still_shown() {
+        let s = screen(vec![error(1, "harness", "disk full", true)]);
+        assert!(s.contains("Fatal error"), "{s}");
+        assert!(s.contains("harness: disk full"), "{s}");
     }
 }
